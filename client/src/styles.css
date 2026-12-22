@@ -175,19 +175,6 @@ footer button:hover {
 .mini:hover {
   color: var(--blue);
 }
-.modes {
-  display: flex;
-  border: 1px solid var(--line);
-}
-.modes button {
-  padding: 7px 10px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.modes button[aria-pressed="true"] {
-  background: var(--pale);
-  color: var(--blue);
-}
 form.funds {
   padding: 18px 0 0;
 }
@@ -375,6 +362,9 @@ footer {
   height: clamp(304px, 39vh, 510px);
   margin: 0 14px 12px 8px;
   position: relative;
+}
+.level {
+  pointer-events: none;
 }
 .plot text {
   fill: var(--muted);
@@ -975,10 +965,6 @@ dialog h2 {
   }
   .wallet {
     font-size: 11px;
-  }
-  .modes button {
-    padding: 7px 6px;
-    font-size: 10px;
   }
   .summary {
     display: grid;

@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { useState, useRef, useEffect } from "react";
 import { Funds } from "./Funds";
+import { Admin } from "./Admin";
 import {
   activate,
   contractUrl,
@@ -36,9 +37,6 @@ import {
   Search,
 } from "lucide-react";
 import {
-  load,
-  send,
-  reset,
   usd,
   signed,
   color,
@@ -75,15 +73,7 @@ function MarketList({ d, go }: { d: Desk; go: (m: Market) => void }) {
             <Token id={m.id} size={32} />
             <span>
               {m.name} TVL
-              <small>
-                {m.mode === "demo"
-                  ? "Practice · 24h"
-                  : m.mode === "live"
-                    ? "Today (UTC)"
-                    : m.mode === "scenario"
-                      ? "Simulation · session"
-                      : "Snapshot · session"}
-              </small>
+              <small>Today (UTC)</small>
             </span>
             <Spark m={m} />
             <b>{tvl(m.mark)}</b>
@@ -103,9 +93,7 @@ function Book({
   busy,
   history,
   tab,
-  live,
 }: {
-  live: boolean;
   d: Desk;
   act: Act;
   busy: boolean;
@@ -168,13 +156,7 @@ function Book({
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })
-                            : p.mode === "demo"
-                              ? "TVL-PERP"
-                              : p.mode === "live"
-                                ? `#${p.id}`
-                                : p.mode === "scenario"
-                                  ? "SIMULATED"
-                                  : "SNAPSHOT"}
+                            : `#${p.id}`}
                         </small>
                       </span>
                     </Link>
@@ -252,74 +234,47 @@ function Book({
               )
             }
           >
-            {busy && live ? "Confirm in your wallet…" : "Confirm close"}
+            {busy ? "Confirm in your wallet…" : "Confirm close"}
           </button>
         </Modal>
       )}
     </section>
   );
 }
-const modeKey = "tide.mode";
 function App() {
-  const [live, setLive] = useState(
-      localStorage.getItem(modeKey) !== "practice",
-    ),
-    // undefined until the last visit's wallet has been looked up
-    [address, setAddress] = useState<string>();
+  // undefined until the last visit's wallet has been looked up
+  const [address, setAddress] = useState<string>();
   useEffect(() => {
     void restore().then(setAddress);
   }, []);
-  const practice = useQuery({
-    queryKey: ["desk"],
-    queryFn: load,
-    enabled: !live,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
   const chain = useQuery({
     queryKey: ["live", address],
     queryFn: () => loadLive(address!),
-    enabled: live && address !== undefined,
+    enabled: address !== undefined,
     retry: 1,
     refetchInterval: 20000,
   });
-  const d = live ? chain.data?.desk : practice.data,
-    isError = live ? chain.isError : practice.isError,
-    refetch = live ? chain.refetch : practice.refetch;
-  const choose = (next: boolean) => {
-    localStorage.setItem(modeKey, next ? "live" : "practice");
-    setLive(next);
-    tab(false);
-    dialog("");
-  };
+  const d = chain.data?.desk;
   const nav = useNavigate(),
     path = useLocation().pathname;
   const [modal, dialog] = useState(""),
     [busy, wait] = useState(false),
     [note, tell] = useState(""),
     [problem, fail] = useState(""),
-    [history, tab] = useState(false),
-    [move, setMove] = useState("5");
+    [history, tab] = useState(false);
   const timer = useRef<number>(0);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
-  if (!d)
+  if (!d || !chain.data)
     return (
       <div className="empty h-screen">
         <img width="52" src="./tide.svg" alt="Tide" />
-        {isError ? (
+        {chain.isError ? (
           <>
-            <p>
-              {live
-                ? readable(chain.error)
-                : "Unable to load the practice wallet. Check that the API is running."}
-            </p>
-            <button className="outlineBtn" onClick={() => refetch()}>
+            <p>{readable(chain.error)}</p>
+            <button className="outlineBtn" onClick={() => chain.refetch()}>
               Retry
-            </button>
-            <button className="outlineBtn" onClick={() => choose(!live)}>
-              {live ? "Use practice mode" : "Use Testnet"}
             </button>
           </>
         ) : (
@@ -370,55 +325,38 @@ function App() {
     dialog("Your funds");
   };
   const fund = () => (address ? dialog("Your funds") : void connect());
-  const net: Net | undefined =
-    live && chain.data
-      ? {
-          connected: !!address,
-          stale: chain.data.stale || chain.data.paused,
-          marksAt: chain.data.marksAt,
-          contractUrl,
-          fund,
-        }
-      : undefined;
+  const net: Net = {
+    connected: !!address,
+    stale: chain.data.stale || chain.data.paused,
+    marksAt: chain.data.marksAt,
+    contractUrl,
+    fund,
+  };
   const act: Act = async (route, data, message, done) => {
     if (busy) return;
     wait(true);
     tell("");
     fail("");
     try {
-      if (live) {
-        const { result } = await sendTrade(address!, d, route, data);
-        await chain.refetch();
-        done?.();
-        say(
-          route === "/close"
-            ? `Position closed · ${signed(Number(result) / 100000)} realized`
-            : message,
-        );
-        // The trade's history row can arrive a moment after the trade itself.
-        window.setTimeout(() => void chain.refetch(), 3500);
-        return;
-      }
-      const next = await send(route, { ...data, revision: d.revision });
-      client.setQueryData(["desk"], next);
+      const { result } = await sendTrade(address!, d, route, data);
+      await chain.refetch();
       done?.();
-      const count = next.history.length - d.history.length;
       say(
-        count > 0 && route !== "/close"
-          ? `${message} · ${count} liquidated`
+        route === "/close"
+          ? `Position closed · ${signed(Number(result) / 100000)} realized`
           : message,
       );
+      // The trade's history row can arrive a moment after the trade itself.
+      window.setTimeout(() => void chain.refetch(), 3500);
     } catch (e) {
       fail(e instanceof Error ? e.message : "Request failed");
-      void refetch();
+      void chain.refetch();
     } finally {
       wait(false);
     }
   };
   const { equity, margin, unrealized, realized } = account(d);
-  const book = (
-    <Book d={d} act={act} busy={busy} history={history} tab={tab} live={live} />
-  );
+  const book = <Book d={d} act={act} busy={busy} history={history} tab={tab} />;
   return (
     <>
       <header>
@@ -442,14 +380,6 @@ function App() {
             </NavLink>
           </nav>
           <div className="actions">
-            <div className="modes" role="group" aria-label="Trading mode">
-              <button aria-pressed={live} onClick={() => choose(true)}>
-                Testnet
-              </button>
-              <button aria-pressed={!live} onClick={() => choose(false)}>
-                Practice
-              </button>
-            </div>
             <button
               className="icon"
               aria-label="How to trade"
@@ -458,16 +388,11 @@ function App() {
             >
               <CircleHelp size={19} />
             </button>
-            <button
-              className="wallet"
-              onClick={() => (live ? fund() : dialog("Practice wallet"))}
-            >
+            <button className="wallet" onClick={fund}>
               <Wallet size={17} />
-              {!live
-                ? "Practice wallet"
-                : address
-                  ? address.slice(0, 4) + "…" + address.slice(-4)
-                  : "Connect wallet"}
+              {address
+                ? address.slice(0, 4) + "…" + address.slice(-4)
+                : "Connect wallet"}
               <ChevronDown size={14} />
             </button>
           </div>
@@ -497,20 +422,15 @@ function App() {
             <div className="desk">
               <Instrument
                 net={net}
-                move={move}
-                setMove={setMove}
-                key={m.id + live}
+                key={m.id}
                 m={m}
                 d={d}
-                busy={busy}
-                act={act}
                 choose={() => dialog("Choose market")}
               />
               <aside>
                 <Ticket
                   net={net}
-                  move={move}
-                  key={m.id + live}
+                  key={m.id}
                   m={m}
                   d={d}
                   act={act}
@@ -528,11 +448,7 @@ function App() {
                   busy={busy}
                   guide={() => dialog("How to trade")}
                 />
-                <Balance
-                  d={d}
-                  live={live}
-                  fund={live && address ? fund : undefined}
-                />
+                <Balance d={d} fund={address ? fund : undefined} />
               </aside>
               {book}
             </div>
@@ -562,9 +478,7 @@ function App() {
         <footer>
           <span>
             <i />
-            {live
-              ? chain.data?.notice || "Stellar Testnet · No real funds"
-              : "Practice mode · Made-up prices"}
+            {chain.data.notice || "Stellar Testnet · No real funds"}
           </span>
           <button onClick={() => dialog("How to trade")}>
             How TVL perps work <ArrowRight size={14} />
@@ -575,13 +489,20 @@ function App() {
         <Modal title={modal} close={() => dialog("")}>
           {modal === "Choose market" ? (
             <MarketList d={d} go={go} />
-          ) : modal === "Your funds" && chain.data ? (
+          ) : modal === "Admin" ? (
+            <Admin live={chain.data} busy={busy} run={run} />
+          ) : modal === "Your funds" ? (
             chain.data.address === address ? (
               <Funds
                 live={chain.data}
                 busy={busy}
                 run={run}
                 activate={() => open(address)}
+                admin={
+                  [chain.data.admin, chain.data.pendingAdmin].includes(address)
+                    ? () => dialog("Admin")
+                    : undefined
+                }
                 disconnect={() => {
                   dialog("");
                   void disconnectWallet().then(() => setAddress(""));
@@ -590,31 +511,6 @@ function App() {
             ) : (
               <p>Loading your account…</p>
             )
-          ) : modal === "Practice wallet" ? (
-            <>
-              <p>
-                Practice money only. New wallets start with $10,000 equity
-                before P&L, including an Aave short and a Morpho long. This
-                browser holds your local session.
-              </p>
-              <Balance d={d} />
-              <button
-                className="outlineBtn mt-4 w-full"
-                onClick={() => dialog("Start fresh?")}
-              >
-                New practice wallet
-              </button>
-            </>
-          ) : modal === "Start fresh?" ? (
-            <>
-              <p>
-                You will lose access to the current practice wallet and its
-                trades in this browser.
-              </p>
-              <button className="primary" onClick={reset}>
-                Start fresh
-              </button>
-            </>
           ) : (
             <>
               <p>
@@ -630,8 +526,7 @@ function App() {
               <h3>Example</h3>
               <p>
                 A $100 long at 1× gains $5 if TVL rises 5%. A short loses $5 on
-                the same move. Practice mode lets you move TVL yourself to see
-                this.
+                the same move.
               </p>
               <h3>Margin & risk</h3>
               <p>
@@ -646,8 +541,8 @@ function App() {
               <p>
                 Testnet prices are DefiLlama's TVL, posted to the contract by
                 Tide's feeder. Trading stops if they are over 30 minutes old.
-                Practice candles are made up. Bars below the chart show how much
-                TVL moved, not volume. Times are UTC.
+                Bars below the chart show how much TVL moved, not volume. Times
+                are UTC.
               </p>
               <p>
                 TVL is rounded to $100 and P&L to cents. No real assets are

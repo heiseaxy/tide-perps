@@ -14,8 +14,9 @@ type Props = {
   run: (job: () => Promise<unknown>, message: string) => void;
   activate: () => void;
   disconnect: () => void;
+  admin?: () => void;
 };
-export function Funds({ live, busy, run, activate, disconnect }: Props) {
+export function Funds({ live, busy, run, activate, disconnect, admin }: Props) {
   const { address, wallet, xlm, desk } = live;
   const [out, setOut] = useState(false),
     [amount, set] = useState("1000");
@@ -130,6 +131,13 @@ export function Funds({ live, busy, run, activate, disconnect }: Props) {
             {busy ? "Confirm in your wallet…" : out ? "Withdraw" : "Deposit"}
           </button>
         </form>
+      )}
+      {admin && (
+        <button className="outlineBtn mt-4 w-full" onClick={admin}>
+          {live.pendingAdmin === address
+            ? "You are invited to be admin"
+            : "Admin controls"}
+        </button>
       )}
       <button className="outlineBtn mt-4 w-full" onClick={disconnect}>
         Disconnect

@@ -133,7 +133,11 @@ export type Live = {
   stale: boolean;
   canClose: boolean;
   paused: boolean;
+  /** Pool money, all of it and the part no open position needs. */
+  pool: number;
   free: number;
+  admin: string;
+  pendingAdmin: string;
   notice: string;
 };
 type Charts = { daily: Candle[][]; marks: { time: number; marks: number[] }[] };
@@ -209,6 +213,9 @@ export async function loadLive(address: string): Promise<Live> {
     stale: age > MAX_AGE,
     canClose: age <= MAX_AGE || age > FEED_DEAD,
     paused: state.paused,
+    pool: Number(BigInt(state.pool) / UNIT),
+    admin: state.admin,
+    pendingAdmin: state.pending_admin ?? "",
     free: Number(BigInt(state.pool - state.reserved) / UNIT),
     notice: past?.current
       ? ""
@@ -244,6 +251,18 @@ export const withdraw = (address: string, cents: number) =>
     user: address,
     amount: BigInt(cents) * UNIT,
   });
+const money = (cents: number) => BigInt(cents) * UNIT;
+export const admin = {
+  accept: (a: string) => run("tide", a, "accept_admin", {}),
+  propose: (a: string, to: string) =>
+    run("tide", a, "propose_admin", { new_admin: to }),
+  pause: (a: string, paused: boolean) =>
+    run("tide", a, "set_paused", { paused }),
+  fund: (a: string, cents: number) =>
+    run("tide", a, "fund", { from: a, amount: money(cents) }),
+  defund: (a: string, cents: number) =>
+    run("tide", a, "defund", { amount: money(cents) }),
+};
 /** Orders carry a price limit 1% away from what the trader saw; the contract enforces it. */
 const limit = (mark: number, up: boolean) =>
   BigInt(up ? Math.ceil(mark * 1.01) : Math.floor(mark * 0.99));

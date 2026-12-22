@@ -1,5 +1,5 @@
 // Real-browser tests. Needs `npm run dev` running and Google Chrome installed.
-//   npm run test:ui       practice mode, no network
+//   npm run test:ui       what a visitor sees
 //   npm run test:testnet  the whole wallet journey with real Testnet transactions
 // A stand-in answers the page in the wallet extension's own message format and signs with a
 // throwaway key, so the site's real wallet code runs. It does not test the extension itself.
@@ -9,12 +9,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const root = "http://127.0.0.1:5173/";
 const shots = process.env.SHOTS;
-async function page(browser, mode, viewport = { width: 1440, height: 1000 }) {
+async function page(browser, viewport = { width: 1440, height: 1000 }) {
   const context = await browser.newContext({ viewport });
   const p = await context.newPage();
   p.problems = [];
   p.on("pageerror", (e) => p.problems.push(String(e)));
-  await p.addInitScript((m) => localStorage.setItem("tide.mode", m), mode);
   p.shot = (name) => shots && p.screenshot({ path: `${shots}/${name}.png` });
   return p;
 }
@@ -22,40 +21,23 @@ const launch = () => chromium.launch({ channel: "chrome", headless: true });
 const row = (p) => p.locator("tbody tr").first();
 
 test(
-  "practice: open, move, close, saved feed, short, portfolio",
+  "visitor: real TVL, a chart, a way to connect, no practice mode",
   { skip: !!process.env.TESTNET },
   async () => {
     const browser = await launch();
     try {
-      const p = await page(browser, "practice");
+      const p = await page(browser);
       await p.goto(root);
-      await p.getByRole("button", { name: /^open long/i }).click();
-      await p.waitForFunction(
-        () => document.querySelectorAll("tbody tr").length === 3,
-      );
-      await p.getByLabel("Raise TVL").click();
-      await p.waitForFunction(() =>
-        document.querySelector("tbody tr").textContent.includes("+$5.00"),
-      );
-      await row(p).getByRole("button", { name: "Close" }).click();
-      await p.getByRole("button", { name: "Confirm close" }).click();
-      await p.waitForFunction(() =>
-        document.querySelector("tbody tr").textContent.includes("Closed"),
-      );
-      assert.match(await row(p).textContent(), /\+\$5\.00/);
-      await p.getByRole("button", { name: /simulated feed/i }).click();
-      await p.getByRole("button", { name: /simulate from saved/i }).click();
-      await p.getByText("Saved starting TVL").waitFor();
+      await p
+        .locator(".ticket")
+        .getByRole("button", { name: "Connect wallet" })
+        .waitFor();
+      await p.locator(".plot svg").waitFor();
+      assert.equal(await p.getByText(/practice/i).count(), 0);
+      assert.equal(await p.locator(".level").count(), 0);
       await p.getByRole("link", { name: "Markets" }).click();
       await p.locator(".marketList button").nth(3).click();
-      await p.getByRole("button", { name: "short", exact: true }).click();
-      await p.getByRole("button", { name: /^open short/i }).click();
-      await p.waitForFunction(() =>
-        document.querySelector("tbody tr").textContent.includes("Uniswap"),
-      );
-      await p.getByRole("link", { name: "Portfolio" }).click();
-      await p.locator(".portfolio").waitFor();
-      assert.equal(await p.locator("[role=alert]").count(), 0);
+      await p.locator(".summary").getByText("Uniswap TVL").waitFor();
       assert.deepEqual(p.problems, []);
     } finally {
       await browser.close();
@@ -75,7 +57,7 @@ test(
       console.log(((Date.now() - began) / 1000).toFixed(0) + "s", name);
     const began = Date.now();
     try {
-      p = await page(browser, "live");
+      p = await page(browser);
       await p.exposeFunction("standInWallet", (m) => {
         if (m.type === "REQUEST_CONNECTION_STATUS")
           return { isConnected: true };
@@ -164,6 +146,16 @@ test(
       await row(p).waitFor();
       assert.match(await row(p).textContent(), /Lido.*long 2×.*\$200\.00/);
       step("opened");
+      const levels = await p.locator(".level text").allTextContents();
+      assert.equal(levels.length, 2);
+      assert.ok(
+        levels.some((t) => /^Entry · Long 2×/.test(t)),
+        levels.join(),
+      );
+      assert.ok(
+        levels.some((t) => /^Liquidation · Long 2×/.test(t)),
+        levels.join(),
+      );
       await p.shot("4-position");
       await p.reload();
       await row(p).getByRole("button", { name: "Close" }).click();

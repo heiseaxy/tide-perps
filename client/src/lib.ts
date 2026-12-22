@@ -32,14 +32,9 @@ export const tvl = (n: number, d = 2) =>
 export const percent = (n: number) => (n > 0 ? "+" : "") + n.toFixed(2) + "%";
 export const color = (n: number) => (n < 0 ? "down" : n > 0 ? "up" : "");
 export function stats(m: Market) {
-  const bars =
-    m.mode === "demo"
-      ? m.bars.slice(-24)
-      : m.mode === "live"
-        ? m.bars.slice(-30)
-        : m.bars;
-  // Live: change since the day began (UTC). Highs and lows cover the last 30 days.
-  const from = m.mode === "live" ? bars.at(-1)!.o : bars[0].o;
+  const bars = m.bars.slice(-30);
+  // Change since the day began (UTC). Highs and lows cover the last 30 days.
+  const from = bars.at(-1)!.o;
   return {
     delta: (m.mark / from - 1) * 100,
     high: Math.max(...bars.map((b) => b.h)),
@@ -58,51 +53,18 @@ export function account(d: Desk) {
   };
 }
 const apiBase = import.meta.env.VITE_API_BASE || "/api";
-const storage = "tide.demo.wallet";
-let starting: Promise<string> | undefined;
-async function request<T>(
-  path: string,
-  token?: string,
-  body?: object,
-): Promise<T> {
+export async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(apiBase + path, {
-    method: body ? "POST" : "GET",
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(12000),
   });
-  if (response.status === 401 && token) localStorage.removeItem(storage);
   const json = await response.json();
   if (!response.ok)
-    throw Error(json.error?.message || "Unable to reach the desk.");
+    throw Error(json.error?.message || "Unable to reach the server.");
   return json;
 }
-export const getJson = <T>(path: string) => request<T>(path);
-export async function load() {
-  let token = localStorage.getItem(storage);
-  if (!token) {
-    starting ??= request<{ token: string }>("/session", undefined, {})
-      .then((s) => {
-        localStorage.setItem(storage, s.token);
-        return s.token;
-      })
-      .finally(() => {
-        starting = undefined;
-      });
-    token = await starting;
-  }
-  return request<Desk>("/state", token);
-}
-export function send(path: string, data: object) {
-  return request<Desk>(path, localStorage.getItem(storage) || "", data);
-}
-export function reset() {
-  localStorage.removeItem(storage);
-  location.reload();
-}
+/** Where the contract starts allowing liquidation: 90% of the margin lost. */
+export const liquidation = (entry: number, long: boolean, leverage: number) =>
+  entry * (1 + ((long ? -1 : 1) * 0.9) / leverage);
 export type Act = (
   path: string,
   data: object,

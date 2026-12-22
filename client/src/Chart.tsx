@@ -5,10 +5,18 @@ import {
   Maximize2,
   Minimize2,
 } from "lucide-react";
-import { color, percent, tvl, type Candle, type Market } from "./lib";
-function group(bars: Candle[], days: number, daily: boolean) {
-  const data = bars.slice(daily ? -days : -days * 24),
-    step = daily ? (days === 365 ? 4 : 1) : days === 1 ? 1 : days === 7 ? 2 : 8,
+import {
+  color,
+  liquidation,
+  percent,
+  tvl,
+  type Candle,
+  type Desk,
+  type Market,
+} from "./lib";
+function group(bars: Candle[], days: number) {
+  const data = bars.slice(-days),
+    step = days === 365 ? 4 : 1,
     items: Candle[] = [];
   for (let i = 0; i < data.length; i += step) {
     const block = data.slice(i, i + step);
@@ -21,9 +29,14 @@ function group(bars: Candle[], days: number, daily: boolean) {
   }
   return items;
 }
-export default function Chart({ m }: { m: Market }) {
-  const live = m.mode === "live";
-  const [days, range] = useState(live ? 90 : 7),
+export default function Chart({
+  m,
+  positions,
+}: {
+  m: Market;
+  positions: Desk["positions"];
+}) {
+  const [days, range] = useState(90),
     [line, style] = useState(false),
     [big, expand] = useState(false),
     [hover, inspect] = useState<number | null>(null);
@@ -43,8 +56,7 @@ export default function Chart({ m }: { m: Market }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const demo = m.mode === "demo" || live,
-    data = demo ? group(m.bars, days, live) : m.bars.slice(-90),
+  const data = group(m.bars, days),
     n = data.length,
     idx = hover === null ? n - 1 : Math.min(n - 1, hover),
     selected = data[idx];
@@ -54,14 +66,54 @@ export default function Chart({ m }: { m: Market }) {
     top = 20,
     base = h - 80,
     dx = (right - left) / n;
-  const min = Math.min(...data.map((b) => b.l)),
-    max = Math.max(...data.map((b) => b.h));
+  const levels = positions.flatMap((p) => {
+    const long = p.side === "long",
+      name = `${long ? "Long" : "Short"} ${p.leverage}×`;
+    return [
+      {
+        id: p.id + "e",
+        v: p.entry,
+        text: `Entry · ${name}`,
+        tone: "#2754ed",
+        opened: p.opened,
+      },
+      {
+        id: p.id + "l",
+        v: liquidation(p.entry, long, p.leverage),
+        text: `Liquidation · ${name}`,
+        tone: "#c2410c",
+        opened: 0,
+      },
+    ];
+  });
+  const lowest = Math.min(...data.map((b) => b.l)),
+    highest = Math.max(...data.map((b) => b.h)),
+    room = highest - lowest || highest * 0.01;
+  // Stretch the scale to fit a level, unless it is so far off that the candles would flatten.
+  const near = levels
+    .map((l) => l.v)
+    .filter((v) => v > lowest - room && v < highest + room);
+  const min = Math.min(lowest, ...near),
+    max = Math.max(highest, ...near);
   const extent = max - min || max * 0.01,
     low = Math.max(0, min - extent * (min === max ? 0.5 : 0.06)),
     high = max + extent * (min === max ? 0.5 : 0.06);
   const x = (i: number) => left + dx * (i + 0.5),
     y = (v: number) => top + ((high - v) / (high - low)) * (base - top),
     dy = y(m.mark);
+  // Far levels sit at the edge with an arrow. Labels are pushed apart so none overlap.
+  const marks = levels
+    .map((l) => ({
+      ...l,
+      off: l.v > high ? 1 : l.v < low ? -1 : 0,
+      at: Math.min(base, Math.max(top, y(l.v))),
+    }))
+    .sort((a, b) => a.at - b.at);
+  const labels: number[] = [];
+  for (const l of marks)
+    labels.push(Math.max(l.at, (labels.at(-1) ?? -99) + 17));
+  for (let i = labels.length - 1, floor = base; i >= 0; i--, floor -= 17)
+    labels[i] = Math.min(labels[i], floor);
   const diff = (b: Candle) => Math.abs(b.c - b.o),
     largest = Math.max(1, ...data.map(diff));
   const ticks = Math.min(n, w < 550 ? 4 : 7);
@@ -71,12 +123,9 @@ export default function Chart({ m }: { m: Market }) {
   const date = (time: number, full = false) =>
     new Date(time).toLocaleString("en-GB", {
       timeZone: "UTC",
-      ...(full || (days !== 1 && demo)
-        ? { month: "short", day: "numeric" }
-        : {}),
-      ...(days === 1 || !demo || full
-        ? { hour: "2-digit", minute: "2-digit" }
-        : {}),
+      month: "short",
+      day: "numeric",
+      ...(full ? { hour: "2-digit", minute: "2-digit" } : {}),
     });
   const format = (v: number) => tvl(v, extent / max < 0.01 ? 4 : 2);
   return (
@@ -87,19 +136,18 @@ export default function Chart({ m }: { m: Market }) {
       <div className="toolbar">
         <h2>TVL chart</h2>
         <div className="flex items-center gap-1">
-          {demo &&
-            (live ? [30, 90, 365] : [1, 7, 30]).map((d) => (
-              <button
-                key={d}
-                aria-pressed={days === d}
-                onClick={() => {
-                  inspect(null);
-                  range(d);
-                }}
-              >
-                {d === 365 ? "1Y" : d + "D"}
-              </button>
-            ))}
+          {[30, 90, 365].map((d) => (
+            <button
+              key={d}
+              aria-pressed={days === d}
+              onClick={() => {
+                inspect(null);
+                range(d);
+              }}
+            >
+              {d === 365 ? "1Y" : d + "D"}
+            </button>
+          ))}
           <i />
           <button
             aria-label="Candles"
@@ -131,18 +179,7 @@ export default function Chart({ m }: { m: Market }) {
           <span>{date(selected.time, true)} UTC</span>
         ) : (
           <span>
-            {m.id.toUpperCase()} ·{" "}
-            {live
-              ? days === 365
-                ? "4D"
-                : "1D"
-              : demo
-                ? days === 1
-                  ? "1H"
-                  : days === 7
-                    ? "2H"
-                    : "8H"
-                : "Samples"}
+            {m.id.toUpperCase()} · {days === 365 ? "4D" : "1D"}
           </span>
         )}
         {(["o", "h", "l", "c"] as const).map((k) => (
@@ -160,15 +197,8 @@ export default function Chart({ m }: { m: Market }) {
       <div ref={box} className="plot">
         {n < 2 ? (
           <div className="empty">
-            <strong>
-              {m.mode === "scenario" ? "Saved starting TVL" : "First snapshot"}:{" "}
-              {format(m.mark)}
-            </strong>
-            <p>
-              {m.mode === "scenario"
-                ? "Move TVL below to simulate a change."
-                : "Refresh after a minute to add another observation."}
-            </p>
+            <strong>Current TVL: {format(m.mark)}</strong>
+            <p>Loading the chart's history. Trading does not need it.</p>
           </div>
         ) : (
           <svg
@@ -323,6 +353,49 @@ export default function Chart({ m }: { m: Market }) {
                 {format(m.mark)}
               </text>
             </g>
+            {marks.map((l, i) => {
+              const text = `${l.text} ${tvl(l.v)}${l.off ? (l.off > 0 ? " ↑" : " ↓") : ""}`,
+                since = data.findLastIndex((b) => b.time <= l.opened);
+              return (
+                <g key={l.id} className="level">
+                  {!l.off && (
+                    <line
+                      x1={left}
+                      x2={right}
+                      y1={l.at}
+                      y2={l.at}
+                      stroke={l.tone}
+                      strokeWidth="1.4"
+                      strokeDasharray={l.opened ? undefined : "6 4"}
+                    />
+                  )}
+                  {l.opened > 0 && !l.off && (
+                    <circle
+                      cx={x(Math.max(0, since))}
+                      cy={l.at}
+                      r="4.5"
+                      fill={l.tone}
+                      stroke="white"
+                      strokeWidth="1.5"
+                    />
+                  )}
+                  <rect
+                    x={left}
+                    y={labels[i] - 8}
+                    width={text.length * 6.7 + 12}
+                    height={16}
+                    fill={l.tone}
+                  />
+                  <text
+                    x={left + 6}
+                    y={labels[i] + 4}
+                    style={{ fill: "white", fontWeight: 600 }}
+                  >
+                    {text}
+                  </text>
+                </g>
+              );
+            })}
             {hover !== null && (
               <g>
                 <line

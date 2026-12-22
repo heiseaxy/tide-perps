@@ -4,8 +4,6 @@ import {
   ArrowUpRight,
   ChevronDown,
   FlaskConical,
-  RefreshCw,
-  SlidersHorizontal,
   Wallet,
   Info,
 } from "lucide-react";
@@ -16,14 +14,14 @@ import {
   tvl,
   usd,
   stats,
+  liquidation,
   type Act,
   type Desk,
   type Market,
   type Side,
 } from "./lib";
-import { Delta, Modal, Row, Stat, Token } from "./ui";
+import { Delta, Row, Stat, Token } from "./ui";
 import Chart from "./Chart";
-/** What the Testnet desk adds to the practice one. */
 export type Net = {
   connected: boolean;
   stale: boolean;
@@ -32,35 +30,19 @@ export type Net = {
   fund: () => void;
 };
 type Props = {
-  net?: Net;
-  move: string;
+  net: Net;
   m: Market;
   d: Desk;
   busy: boolean;
   act: Act;
 };
-const moveBps = (text: string) =>
-  /^\d{1,2}(\.\d{0,2})?$/.test(text) ? Math.round(Number(text) * 100) : NaN;
 export function Instrument({
   m,
-  act,
-  busy,
+  d,
   choose,
-  move,
-  setMove,
   net,
-}: Props & { choose: () => void; setMove: (v: string) => void }) {
-  const { high, low } = stats(m),
-    demo = m.mode === "demo";
-  const [settings, show] = useState(false);
-  const bps = moveBps(move);
-  function shift(sign: number) {
-    act(
-      "/move",
-      { market: m.id, bps: sign * bps },
-      `Simulated ${m.name} TVL ${sign === 1 ? "+" : "−"}${bps / 100}%`,
-    );
-  }
+}: Pick<Props, "m" | "d" | "net"> & { choose: () => void }) {
+  const { high, low } = stats(m);
   return (
     <section className="panel instrument">
       <div className="summary">
@@ -77,145 +59,32 @@ export function Instrument({
           <ChevronDown size={17} />
         </button>
         <Stat name="Mark TVL">{tvl(m.mark)}</Stat>
-        <Stat name={demo ? "24h change" : net ? "Today (UTC)" : "Change"}>
+        <Stat name="Today (UTC)">
           <Delta m={m} />
         </Stat>
-        <Stat name={demo ? "24h high" : net ? "30d high" : "High"}>
-          {tvl(high)}
-        </Stat>
-        <Stat name={demo ? "24h low" : net ? "30d low" : "Low"}>
-          {tvl(low)}
-        </Stat>
+        <Stat name="30d high">{tvl(high)}</Stat>
+        <Stat name="30d low">{tvl(low)}</Stat>
       </div>
-      <Chart m={m} />
-      {net ? (
-        <div className="simbar">
-          <span className={net.stale ? "down" : ""}>
-            {net.stale
-              ? "Feed out of date, trading paused · last"
-              : "TVL from DefiLlama · posted"}{" "}
-            {new Date(net.marksAt).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </span>
-          <a
-            className="feed mini"
-            href={net.contractUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            View contract
-          </a>
-        </div>
-      ) : (
-        <div className="simbar">
-          <button className="feed" onClick={() => show(true)}>
-            <SlidersHorizontal size={15} />
-            {demo
-              ? "Simulated feed"
-              : m.mode === "scenario"
-                ? "Saved TVL · Simulation"
-                : "DefiLlama snapshot"}{" "}
-            <ChevronDown size={14} />
-          </button>
-          {m.mode !== "snapshot" ? (
-            <div className="flex items-center gap-2">
-              <span>Move TVL</span>
-              <div className="amountPct">
-                <input
-                  aria-label="TVL move percent"
-                  inputMode="decimal"
-                  value={move}
-                  onChange={(e) => setMove(e.target.value)}
-                />
-                %
-              </div>
-              {[-1, 1].map((s) => (
-                <button
-                  aria-label={s === 1 ? "Raise TVL" : "Lower TVL"}
-                  className={s === 1 ? "positive" : "negative"}
-                  key={s}
-                  disabled={
-                    busy || !Number.isFinite(bps) || bps < 1 || bps > 9000
-                  }
-                  onClick={() => shift(s)}
-                >
-                  {s === 1 ? (
-                    <ArrowUpRight size={16} />
-                  ) : (
-                    <ArrowDownRight size={16} />
-                  )}
-                  {s === 1 ? "Up" : "Down"}
-                </button>
-              ))}
-              {(!Number.isFinite(bps) || bps < 1 || bps > 9000) && (
-                <span className="down">0.01–90%</span>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span>Fetched {new Date(m.asOf).toLocaleString()}</span>
-              <button
-                className="outlineBtn"
-                onClick={() =>
-                  act(
-                    "/feed",
-                    { mode: "snapshot", market: m.id },
-                    "Snapshot checked · cached for 60 seconds",
-                  )
-                }
-                disabled={busy}
-              >
-                <RefreshCw size={14} />
-                Refresh
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {settings && (
-        <Modal title="TVL source" close={() => show(false)}>
-          <p>
-            The simulated feed uses fictional marks. Use Move TVL to test gains,
-            losses or liquidation. Changes apply to your wallet only.
-          </p>
-          <p>
-            DefiLlama mode starts a new chart with one USD observation. Refresh
-            manually to add samples. Quotes can be cached for a minute, and
-            trades use the last retrieved mark, even if stale.
-          </p>
-          <p>
-            Close all {m.name} positions before changing sources. The current
-            chart will be replaced.
-          </p>
-          <p>
-            Saved TVL starts from a DefiLlama observation fetched December 22,
-            2026. The source did not specify the observation time. Subsequent
-            moves are simulated.
-          </p>
-          {(["demo", "scenario", "snapshot"] as const)
-            .filter((mode) => mode !== m.mode)
-            .map((mode) => (
-              <button
-                key={mode}
-                className="outlineBtn w-full mt-3"
-                disabled={busy}
-                onClick={() =>
-                  act("/feed", { market: m.id, mode }, "Source changed", () =>
-                    show(false),
-                  )
-                }
-              >
-                {mode === "demo"
-                  ? "Restore simulated feed"
-                  : mode === "scenario"
-                    ? "Simulate from saved TVL"
-                    : "Fetch DefiLlama snapshot"}
-              </button>
-            ))}
-        </Modal>
-      )}
+      <Chart m={m} positions={d.positions.filter((p) => p.market === m.id)} />
+      <div className="simbar">
+        <span className={net.stale ? "down" : ""}>
+          {net.stale
+            ? "Feed out of date, trading paused · last"
+            : "TVL from DefiLlama · posted"}{" "}
+          {new Date(net.marksAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </span>
+        <a
+          className="feed mini"
+          href={net.contractUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          View contract
+        </a>
+      </div>
     </section>
   );
 }
@@ -225,7 +94,6 @@ export function Ticket({
   busy,
   act,
   opened,
-  move,
   net,
   guide,
 }: Props & {
@@ -240,29 +108,26 @@ export function Ticket({
       /^\d+(\.\d{0,2})?$/.test(amount) && margin >= 100 && margin <= 1000000;
   const err = !valid
     ? "Enter $1 to $10,000 with up to two decimals."
-    : net && !net.connected
+    : !net.connected
       ? ""
       : margin > d.available
-        ? net
-          ? "More than your balance on Tide. Deposit to trade."
-          : "Not enough available demo funds."
+        ? "More than your balance on Tide. Deposit to trade."
         : "";
   // Without a wallet or enough balance, the main button leads to the missing step.
-  const needsFunds =
-    !!net && (!net.connected || (valid && margin > d.available));
+  const needsFunds = !net.connected || (valid && margin > d.available);
   const long = side === "long",
     size = valid ? margin * lev : 0,
     order = { side, margin, leverage: lev },
-    limit = m.mark * (1 + ((long ? -1 : 1) * (net ? 0.9 : 1)) / lev);
+    limit = liquidation(m.mark, long, lev);
   const max = Math.min(1000000, d.available);
-  const bps = net || m.mode === "snapshot" ? 500 : moveBps(move);
+  const bps = 500;
   function estimate(sign: number) {
     const target = Math.round((m.mark * (10000 + sign * bps)) / 10000);
-    if (!valid || target < 1 || target > 536870911) return "—";
-    const pnl = Math.trunc(
+    if (!valid || target < 1) return "—";
+    const pnl = Math.round(
       ((target - m.mark) * size * (long ? 1 : -1)) / m.mark,
     );
-    return signed(Math.max(-margin, net ? Math.min(size, pnl) : pnl));
+    return signed(Math.max(-margin, Math.min(size, pnl)));
   }
   return (
     <section className="panel ticket">
@@ -275,7 +140,7 @@ export function Ticket({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (needsFunds) net!.fund();
+          if (needsFunds) net.fund();
           else if (!err && !busy)
             act(
               "/orders",
@@ -357,26 +222,24 @@ export function Ticket({
         <div className="metrics">
           <Row name="Position size">{usd(size)}</Row>
           <Row name="Entry TVL">{tvl(m.mark)}</Row>
-          <Row name="Liquidation TVL">{limit === 0 ? "$0.00" : tvl(limit)}</Row>
-          {bps >= 1 && bps <= 9000 && (
-            <Row name={`TVL +${bps / 100}% / −${bps / 100}%`}>
-              <span className={long ? "up" : "down"}>{estimate(1)}</span> /{" "}
-              <span className={long ? "down" : "up"}>{estimate(-1)}</span>
-            </Row>
-          )}
+          <Row name="Liquidation TVL">{tvl(limit)}</Row>
+          <Row name={`TVL +${bps / 100}% / −${bps / 100}%`}>
+            <span className={long ? "up" : "down"}>{estimate(1)}</span> /{" "}
+            <span className={long ? "down" : "up"}>{estimate(-1)}</span>
+          </Row>
         </div>
         <button
           type="submit"
-          disabled={busy || (!needsFunds && (!!err || !!net?.stale))}
+          disabled={busy || (!needsFunds && (!!err || net.stale))}
           className={"primary " + (needsFunds ? "" : side)}
         >
           {needsFunds ? (
-            net!.connected ? (
+            net.connected ? (
               "Deposit to trade"
             ) : (
               "Connect wallet"
             )
-          ) : busy && net ? (
+          ) : busy ? (
             "Confirm in your wallet…"
           ) : (
             <>
@@ -387,21 +250,13 @@ export function Ticket({
         </button>
         <div className="paper">
           <FlaskConical size={14} />
-          {net ? "Stellar Testnet · No real funds" : "Practice · No real funds"}
+          Stellar Testnet · No real funds
         </div>
       </form>
     </section>
   );
 }
-export function Balance({
-  d,
-  live = false,
-  fund,
-}: {
-  d: Desk;
-  live?: boolean;
-  fund?: () => void;
-}) {
+export function Balance({ d, fund }: { d: Desk; fund?: () => void }) {
   const { equity, margin, realized, unrealized } = account(d);
   return (
     <section className="panel">
@@ -410,7 +265,7 @@ export function Balance({
           <Wallet size={16} />
           Account
         </h2>
-        <span className="tag">{live ? "Test dollars" : "Practice USD"}</span>
+        <span className="tag">Test dollars</span>
       </div>
       <div className="account">
         <Row name="Equity">{usd(equity)}</Row>

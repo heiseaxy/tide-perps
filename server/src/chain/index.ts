@@ -134,10 +134,14 @@ let running: Promise<void> | undefined,
 export function sync() {
   if (running) return running;
   if (Date.now() - last < 2000) return Promise.resolve();
-  running = pull().finally(() => {
-    last = Date.now();
-    running = undefined;
-  });
+  // One more try after a dropped connection; progress is saved page by page.
+  const again = () => new Promise((r) => setTimeout(r, 1000)).then(pull);
+  running = pull()
+    .catch(again)
+    .finally(() => {
+      last = Date.now();
+      running = undefined;
+    });
   return running;
 }
 export const fills = (user: string) =>
