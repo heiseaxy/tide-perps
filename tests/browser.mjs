@@ -44,6 +44,9 @@ test(
       await p.getByRole("link", { name: "Markets" }).click();
       await p.locator(".marketList button").nth(3).click();
       await p.locator(".summary").getByText("Uniswap TVL").waitFor();
+      await p.getByRole("link", { name: "Technical paper" }).click();
+      await p.getByRole("heading", { name: /total value locked/i }).waitFor();
+      assert.equal(await p.locator(".doc section").count(), 10);
       assert.deepEqual(p.problems, []);
     } finally {
       await browser.close();

@@ -1,6 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { symbols } from "../data/model.js";
-import { tide, type ChainPosition, type ChainState } from "./contract.js";
+import { symbols, type ChainPosition } from "../data/model.js";
+import { tide } from "./contract.js";
 import { sync, holders } from "./index.js";
 import { refreshHistory } from "./history.js";
 // Two jobs: post DefiLlama's TVL to the contract, and liquidate positions that lost 90%.
@@ -9,7 +9,10 @@ const POLL = Number(process.env.TVL_POLL_MS || 5 * 60_000), // how often DefiLla
   HEARTBEAT = 12 * 60, // post at least this often (seconds), changed or not
   GAP = 245, // the contract refuses updates closer than 240 s
   STEP = 0.0999; // and moves above 10% per update
-export const status = { on: false, lastPost: 0, lastTick: 0, error: "" };
+const why = (e: unknown) =>
+  e instanceof Error ? e.message.split("\n")[0] : String(e);
+const warn = (what: string, e: unknown) =>
+  console.warn(new Date().toISOString(), what + ":", why(e));
 
 async function read(id: string) {
   let problem = "";
@@ -30,13 +33,13 @@ async function read(id: string) {
         return Math.round(usd / 100);
       problem = r.ok ? "unusable value" : `HTTP ${r.status}`;
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = why(e);
     }
   }
   throw Error(`DefiLlama ${id}: ${problem}`);
 }
 /** All five or nothing: an old value must never be posted as a new one. */
-export const readTvl = (): Promise<number[]> => Promise.all(symbols.map(read));
+const readTvl = () => Promise.all(symbols.map(read));
 /**
  * What to post, or null to wait. A jump above 10% must show up in two readings in a row,
  * then goes out in steps the contract accepts.
@@ -67,41 +70,34 @@ export function liquidatable(p: ChainPosition, mark: bigint) {
   return -move * BigInt(p.leverage) * 100n >= p.entry * 90n;
 }
 export function startKeeper() {
-  const secret = process.env.FEEDER_SECRET;
   void refreshHistory();
-  setInterval(() => void refreshHistory(), 2 * 60_000).unref();
-  if (!secret) {
-    console.log(
-      "No FEEDER_SECRET: reading the chain only, no feed or liquidations",
-    );
-    return;
-  }
+  setInterval(refreshHistory, 2 * 60_000).unref();
+  const secret = process.env.FEEDER_SECRET;
+  if (!secret) return console.log("No FEEDER_SECRET: no feed, no liquidations");
   const key = Keypair.fromSecret(secret),
     chain = tide(key);
   let next: number[] | null = null,
     before: number[] | null = null,
     polled = 0;
   async function tick() {
-    // A failed read must not stop the liquidation checks below; it is retried next round.
-    let missed: unknown;
+    // One failed step must not stop the ones after it.
+    let fresh = true;
     if (Date.now() - polled >= POLL)
       try {
-        const fresh = await readTvl();
+        const values = await readTvl();
         before = next;
-        next = fresh;
+        next = values;
         polled = Date.now();
       } catch (e) {
-        missed = e;
+        fresh = false;
+        warn("Feed", e);
       }
-    let state: ChainState = (await chain.state()).result;
-    const now = state.marks.map(Number);
+    let state = (await chain.state()).result;
+    const age = () => Date.now() / 1000 - Number(state.marks_at);
     const post =
-      !missed &&
-      next &&
-      plan(now, next, before, Date.now() / 1000 - Number(state.marks_at));
+      fresh && next && plan(state.marks.map(Number), next, before, age());
     if (post) {
       await (await chain.set_marks({ marks: post.map(BigInt) })).signAndSend();
-      status.lastPost = Date.now();
       console.log(
         new Date().toISOString(),
         "Posted TVL",
@@ -109,33 +105,23 @@ export function startKeeper() {
       );
       state = (await chain.state()).result;
     }
-    await sync();
-    if (Date.now() / 1000 - Number(state.marks_at) > 29 * 60) {
-      if (missed) throw missed;
-      return;
-    }
-    for (const user of holders()) {
-      const { positions } = (await chain.account({ user })).result;
-      for (const p of positions)
-        if (liquidatable(p, state.marks[p.market])) {
-          await (
-            await chain.liquidate({ keeper: key.publicKey(), user, id: p.id })
-          ).signAndSend();
-          console.log("Liquidated position", p.id);
-        }
-    }
-    if (missed) throw missed;
+    await sync().catch((e) => warn("Event sync", e));
+    if (age() > 29 * 60) return;
+    for (const user of holders())
+      try {
+        const { positions } = (await chain.account({ user })).result;
+        for (const p of positions)
+          if (liquidatable(p, state.marks[p.market])) {
+            const tx = { keeper: key.publicKey(), user, id: p.id };
+            await (await chain.liquidate(tx)).signAndSend();
+            console.log("Liquidated position", p.id);
+          }
+      } catch (e) {
+        warn("Liquidation check", e);
+      }
   }
-  status.on = true;
   const loop = async () => {
-    try {
-      await tick();
-      status.error = "";
-    } catch (e) {
-      status.error = e instanceof Error ? e.message.split("\n")[0] : String(e);
-      console.warn(new Date().toISOString(), "Keeper:", status.error);
-    }
-    status.lastTick = Date.now();
+    await tick().catch((e) => warn("Keeper", e));
     setTimeout(loop, 30_000).unref();
   };
   void loop();

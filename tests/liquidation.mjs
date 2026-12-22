@@ -5,13 +5,13 @@ import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 const real = JSON.parse(readFileSync("deployment.json"));
 const cli = (...a) =>
   execFileSync("stellar", a, {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 const net = ["--network", "testnet", "--source-account", "tide-admin"];
 const call = (id, ...a) =>
@@ -64,19 +64,22 @@ writeFileSync(
   join(dir, "d.json"),
   JSON.stringify({ ...real, tide, startLedger: sequence }),
 );
-const { relative } = await import("node:path");
-const keeper = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
-  cwd: "server",
-  env: {
-    ...process.env,
-    PORT: "43122",
-    DB_PATH: join(dir, "t.sqlite"),
-    TVL_POLL_MS: "20000",
-    TVL_SOURCE: "http://127.0.0.1:43121/",
-    TIDE_DEPLOYMENT: relative(process.cwd(), join(dir, "d.json")),
+const keeper = spawn(
+  process.execPath,
+  ["--env-file=.env", "--import", "tsx", "src/index.ts"],
+  {
+    cwd: "server",
+    env: {
+      ...process.env,
+      PORT: "43122",
+      DB_PATH: join(dir, "t.sqlite"),
+      TVL_POLL_MS: "20000",
+      TVL_SOURCE: "http://127.0.0.1:43121/",
+      TIDE_DEPLOYMENT: relative(process.cwd(), join(dir, "d.json")),
+    },
+    stdio: "inherit",
   },
-  stdio: "inherit",
-});
+);
 let ok = false;
 try {
   const state = () => JSON.parse(call(tide, "state"));
@@ -105,7 +108,7 @@ try {
     const a = JSON.parse(call(tide, "account", "--user", real.admin));
     if (a.positions.length) continue;
     const { fills } = await (
-      await fetch("http://127.0.0.1:43122/api/chain/history/" + real.admin)
+      await fetch("http://127.0.0.1:43122/api/history/" + real.admin)
     ).json();
     console.log(
       "after",

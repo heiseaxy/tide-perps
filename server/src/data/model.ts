@@ -22,18 +22,27 @@ export type Position = {
   leverage: number;
   entry: number;
   opened: number;
+  pnl: number;
 };
 export type Fill = Position & {
   exit: number;
   closed: number;
-  pnl: number;
   reason: "Closed" | "Liquidated";
-  /** Testnet transaction hash */
-  tx?: string;
+  tx: string;
 };
 export type Desk = {
   available: number;
   markets: Market[];
-  positions: (Position & { pnl: number })[];
+  positions: Position[];
   history: Fill[];
+};
+/** A position as the contract returns it. */
+export type ChainPosition = {
+  id: number;
+  market: number;
+  long: boolean;
+  margin: bigint;
+  leverage: number;
+  entry: bigint;
+  opened: bigint;
 };

@@ -1,29 +1,32 @@
-import "dotenv/config";
-import express, { type ErrorRequestHandler } from "express";
-import cors from "cors";
-import { chain } from "./routes/chain.js";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import { StrKey } from "@stellar/stellar-sdk";
+import { fills, marks, sync } from "./chain/index.js";
+import { history } from "./chain/history.js";
 import { startKeeper } from "./chain/keeper.js";
-import { Problem } from "./data/store.js";
-const app = express();
-app.disable("x-powered-by");
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || "http://localhost:5173" }));
-app.use((_, res, next) => {
+const app = express().disable("x-powered-by");
+app.use("/api", (_, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
-app.use("/api/chain", chain);
-app.use(() => {
-  throw new Problem(404, "Route not found.");
+app.get("/api/charts", (_, res) => {
+  res.json({ daily: history(), marks: marks(Date.now() - 2 * 86400000) });
 });
-const handler: ErrorRequestHandler = (err, _, res, _next) => {
-  const known = err instanceof Problem;
-  if (!known) console.error(err);
-  res
-    .status(known ? err.status : 500)
-    .json({ error: { message: known ? err.message : "Server error" } });
-};
-app.use(handler);
-app.listen(Number(process.env.PORT || 4100), "127.0.0.1", () =>
-  console.log("Tide API ready"),
+app.get("/api/history/:user", async (req, res) => {
+  const { user } = req.params;
+  if (!StrKey.isValidEd25519PublicKey(user)) return void res.sendStatus(400);
+  const current = await sync().then(
+    () => true,
+    (e) => console.warn("History sync failed", String(e)),
+  );
+  res.json({ fills: fills(user), current: !!current });
+});
+app.use(
+  express.static(fileURLToPath(new URL("../../client/dist", import.meta.url))),
 );
-if (process.env.KEEPER !== "off") startKeeper();
+app.listen(
+  Number(process.env.PORT || 4100),
+  process.env.HOST || "127.0.0.1",
+  () => console.log("Tide API ready"),
+);
+startKeeper();

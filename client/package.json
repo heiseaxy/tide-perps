@@ -13,7 +13,7 @@
     "@fontsource-variable/manrope": "^5",
     "@stellar/stellar-sdk": "17.5.0",
     "@tanstack/react-query": "^5",
-    "lucide-react": "latest",
+    "lucide-react": "^1.95.0",
     "react": "^19",
     "react-dom": "^19",
     "react-router-dom": "^7"

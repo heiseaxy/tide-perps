@@ -5,7 +5,6 @@ db.exec(
   "CREATE TABLE IF NOT EXISTS tvl_history(id TEXT PRIMARY KEY, at INTEGER, bars TEXT)",
 );
 const HOURS_6 = 6 * 3600 * 1000;
-const loading = new Map<SymbolId, Promise<void>>();
 async function refresh(id: SymbolId) {
   const response = await fetch(`https://api.llama.fi/protocol/${id}`, {
     signal: AbortSignal.timeout(45000),
@@ -20,8 +19,8 @@ async function refresh(id: SymbolId) {
   }));
   if (days.length < 2 || days.some((d) => !(d.v > 0)))
     throw Error("Bad history");
-  const bars: Candle[] = days.slice(1).map(({ time, v }, i) => {
-    const o = days[i].v;
+  const bars: Candle[] = days.slice(1).map(({ v }, i) => {
+    const { time, v: o } = days[i];
     return { time, o, c: v, h: Math.max(o, v), l: Math.min(o, v) };
   });
   db.prepare("INSERT OR REPLACE INTO tvl_history VALUES(?,?,?)").run(
@@ -32,17 +31,17 @@ async function refresh(id: SymbolId) {
 }
 const cached = (id: SymbolId) =>
   db.prepare("SELECT at, bars FROM tvl_history WHERE id=?").get(id);
-/** One or two at a time: some of these files are over 10 MB. */
+let busy = false;
+/** One at a time: some of these files are over 10 MB. */
 export async function refreshHistory() {
-  for (const id of symbols) {
-    if (Date.now() - Number(cached(id)?.at ?? 0) < HOURS_6 || loading.has(id))
-      continue;
-    const job = refresh(id)
-      .catch((e) => console.warn("TVL history unavailable", id, String(e)))
-      .finally(() => loading.delete(id));
-    loading.set(id, job);
-    await job;
-  }
+  if (busy) return;
+  busy = true;
+  for (const id of symbols)
+    if (Date.now() - Number(cached(id)?.at ?? 0) >= HOURS_6)
+      await refresh(id).catch((e) =>
+        console.warn("TVL history unavailable", id, String(e)),
+      );
+  busy = false;
 }
 export const history = () =>
   symbols.map((id) => JSON.parse(String(cached(id)?.bars ?? "[]")) as Candle[]);

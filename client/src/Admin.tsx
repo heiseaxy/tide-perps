@@ -1,15 +1,10 @@
 import { useState } from "react";
 import { Row } from "./ui";
-import { usd } from "./lib";
-import { admin, type Live } from "./chain";
-type Props = {
-  live: Live;
-  busy: boolean;
-  run: (job: () => Promise<unknown>, message: string) => void;
-};
+import { cents, usd } from "./lib";
+import { admin, type Panel } from "./chain";
 const short = (a: string) => a.slice(0, 6) + "…" + a.slice(-6);
 /** Shown only to the contract's admin, or to the wallet invited to become it. */
-export function Admin({ live, busy, run }: Props) {
+export function Admin({ live, busy, run }: Panel) {
   const { address, pool, free, paused } = live;
   const [amount, set] = useState(""),
     [to, setTo] = useState("");
@@ -34,9 +29,7 @@ export function Admin({ live, busy, run }: Props) {
         </button>
       </>
     );
-  const cents = /^\d+(\.\d{0,2})?$/.test(amount)
-    ? Math.round(Number(amount) * 100)
-    : 0;
+  const amountCents = cents(amount);
   return (
     <>
       <Row name="Pool">{usd(pool)}</Row>
@@ -59,11 +52,11 @@ export function Admin({ live, busy, run }: Props) {
       <div className="flex gap-2 mt-3">
         <button
           className="outlineBtn w-full"
-          disabled={busy || !cents || cents > live.wallet}
+          disabled={busy || !amountCents || amountCents > live.wallet}
           onClick={() =>
             run(
-              () => admin.fund(address, cents),
-              `${usd(cents)} added to the pool`,
+              () => admin.fund(address, amountCents),
+              `${usd(amountCents)} added to the pool`,
             )
           }
         >
@@ -71,11 +64,11 @@ export function Admin({ live, busy, run }: Props) {
         </button>
         <button
           className="outlineBtn w-full"
-          disabled={busy || !cents || cents > free}
+          disabled={busy || !amountCents || amountCents > free}
           onClick={() =>
             run(
-              () => admin.defund(address, cents),
-              `${usd(cents)} sent to your wallet`,
+              () => admin.defund(address, amountCents),
+              `${usd(amountCents)} sent to your wallet`,
             )
           }
         >

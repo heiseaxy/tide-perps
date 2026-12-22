@@ -9,34 +9,21 @@ import {
 } from "lucide-react";
 import {
   account,
+  cents,
+  clock,
   color,
   signed,
   tvl,
   usd,
   stats,
   liquidation,
-  type Act,
   type Desk,
   type Market,
   type Side,
 } from "./lib";
+import { contractUrl, open, type Live, type Panel } from "./chain";
 import { Delta, Row, Stat, Token } from "./ui";
 import Chart from "./Chart";
-export type Net = {
-  connected: boolean;
-  stale: boolean;
-  marksAt: number;
-  contractUrl: string;
-  fund: () => void;
-};
-type Props = {
-  net: Net;
-  m: Market;
-  d: Desk;
-  busy: boolean;
-  act: Act;
-};
-/** The market's name and level, set large over the desert. */
 export function Horizon({ m, choose }: { m: Market; choose: () => void }) {
   const { high, low } = stats(m);
   return (
@@ -59,21 +46,24 @@ export function Horizon({ m, choose }: { m: Market; choose: () => void }) {
     </div>
   );
 }
-export function Instrument({ m, d, net }: Pick<Props, "m" | "d" | "net">) {
+export function Instrument({ m, live }: { m: Market; live: Live }) {
+  const off = live.stale || live.paused;
   return (
     <section className="panel instrument">
-      <Chart m={m} positions={d.positions.filter((p) => p.market === m.id)} />
+      <Chart
+        m={m}
+        positions={live.desk.positions.filter((p) => p.market === m.id)}
+      />
       <div className="feedbar">
-        <span className={net.stale ? "down" : ""}>
-          {net.stale
-            ? "Feed out of date, trading paused · last"
-            : "TVL from DefiLlama · posted"}{" "}
-          {new Date(net.marksAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
+        <span className={off ? "down" : ""}>
+          {live.paused
+            ? "Trading paused · last TVL"
+            : live.stale
+              ? "Feed out of date, trading paused · last"
+              : "TVL from DefiLlama · posted"}{" "}
+          {clock(live.marksAt)}
         </span>
-        <a href={net.contractUrl} target="_blank" rel="noreferrer">
+        <a href={contractUrl} target="_blank" rel="noreferrer">
           View contract
         </a>
       </div>
@@ -82,45 +72,40 @@ export function Instrument({ m, d, net }: Pick<Props, "m" | "d" | "net">) {
 }
 export function Ticket({
   m,
-  d,
+  live,
   busy,
-  act,
+  run,
+  fund,
   opened,
-  net,
   guide,
-}: Props & {
+}: Panel & {
+  m: Market;
+  fund: () => void;
   opened: () => void;
   guide: () => void;
 }) {
+  const { address, desk: d } = live;
   const [side, select] = useState<Side>("long"),
     [amount, set] = useState("100"),
     [lev, leverage] = useState(1);
-  const margin = Math.round(Number(amount) * 100),
-    valid =
-      /^\d+(\.\d{0,2})?$/.test(amount) && margin >= 100 && margin <= 1000000;
+  const margin = cents(amount),
+    valid = margin >= 100 && margin <= 1000000,
+    size = valid ? margin * lev : 0,
+    long = side === "long",
+    max = Math.min(1000000, d.available);
+  // Without a wallet or enough balance, the main button leads to the missing step.
+  const needsFunds =
+    !address || d.available < Math.max(valid ? margin : 0, 100);
   const err = !valid
     ? "Enter $1 to $10,000 with up to two decimals."
-    : !net.connected
-      ? ""
-      : margin > d.available
-        ? "More than your balance on Tide. Deposit to trade."
-        : "";
-  // Without a wallet or enough balance, the main button leads to the missing step.
-  const needsFunds = !net.connected || (valid && margin > d.available);
-  const long = side === "long",
-    size = valid ? margin * lev : 0,
-    order = { side, margin, leverage: lev },
-    limit = liquidation(m.mark, long, lev);
-  const max = Math.min(1000000, d.available);
-  const bps = 500;
-  function estimate(sign: number) {
-    const target = Math.round((m.mark * (10000 + sign * bps)) / 10000);
-    if (!valid || target < 1) return "—";
-    const pnl = Math.round(
-      ((target - m.mark) * size * (long ? 1 : -1)) / m.mark,
-    );
-    return signed(Math.max(-margin, Math.min(size, pnl)));
-  }
+    : address && needsFunds
+      ? "More than your balance on Tide. Deposit to trade."
+      : "";
+  const swing = (up: boolean) => (
+    <span className={up === long ? "up" : "down"}>
+      {signed(Math.round(size / 20) * (up === long ? 1 : -1))}
+    </span>
+  );
   return (
     <section className="panel ticket">
       <div className="sectionHead">
@@ -132,11 +117,10 @@ export function Ticket({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (needsFunds) net.fund();
-          else if (!err && !busy)
-            act(
-              "/orders",
-              { ...order, market: m.id },
+          if (needsFunds) fund();
+          else if (!err)
+            run(
+              () => open(address, m, side, margin, lev),
               `${m.name} ${side} opened · ${usd(size)} exposure`,
               opened,
             );
@@ -214,19 +198,22 @@ export function Ticket({
         <div className="metrics">
           <Row name="Position size">{usd(size)}</Row>
           <Row name="Entry TVL">{tvl(m.mark)}</Row>
-          <Row name="Liquidation TVL">{tvl(limit)}</Row>
-          <Row name={`TVL +${bps / 100}% / −${bps / 100}%`}>
-            <span className={long ? "up" : "down"}>{estimate(1)}</span> /{" "}
-            <span className={long ? "down" : "up"}>{estimate(-1)}</span>
+          <Row name="Liquidation TVL">
+            {tvl(liquidation(m.mark, long, lev))}
+          </Row>
+          <Row name="TVL +5% / −5%">
+            {swing(true)} / {swing(false)}
           </Row>
         </div>
         <button
           type="submit"
-          disabled={busy || (!needsFunds && (!!err || net.stale))}
+          disabled={
+            busy || (!needsFunds && (!!err || live.stale || live.paused))
+          }
           className={"primary " + (needsFunds ? "" : side)}
         >
           {needsFunds ? (
-            net.connected ? (
+            address ? (
               "Deposit to trade"
             ) : (
               "Connect wallet"
@@ -240,9 +227,9 @@ export function Ticket({
             </>
           )}
         </button>
-        <div className="paper">
+        <div className="net">
           <FlaskConical size={14} />
-          Stellar Testnet · No real funds
+          Stellar Testnet
         </div>
       </form>
     </section>

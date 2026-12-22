@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { percent, tvl, usd, type Desk } from "./lib";
+import { clock, percent, tvl, type Desk } from "./lib";
 import { Delta, Spark, Token } from "./ui";
 import desert from "./art/desert.webp";
 import desertTall from "./art/desert-tall.webp";
@@ -81,22 +81,18 @@ function Water({ d }: { d: Desk }) {
   const change = (now.v / days[0].v - 1) * 100;
   const point = (p: typeof now, name: string, below = false) => {
     const px = x(days.indexOf(p)),
-      end = px > w * 0.7;
-    const at = y(p.v) + (below ? 30 : -30);
+      end = px > w * 0.7,
+      tx = Math.min(w - 12, Math.max(12, px + (end ? -12 : 12)));
     return (
       <g>
         <circle cx={px} cy={y(p.v)} r="5" className="buoy" />
         <text
-          x={Math.min(w - 12, Math.max(12, px + (end ? -12 : 12)))}
-          y={at}
+          x={tx}
+          y={y(p.v) + (below ? 30 : -30)}
           textAnchor={end ? "end" : "start"}
         >
           {name} {tvl(p.v)}
-          <tspan
-            x={Math.min(w - 12, Math.max(12, px + (end ? -12 : 12)))}
-            dy="16"
-            className="dim"
-          >
+          <tspan x={tx} dy="16" className="dim">
             {date(p.time)}
           </tspan>
         </text>
@@ -205,12 +201,7 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
             <div className="readout">
               <header>
                 <span>Water levels</span>
-                <span>
-                  {new Date(marksAt!).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
+                <span>{clock(marksAt!)}</span>
               </header>
               {d.markets.map((m) => (
                 <Link key={m.id} to={"/trade/" + m.id}>
@@ -277,8 +268,8 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
           <div>
             <dt>This is a test network</dt>
             <dd>
-              Everything runs on Stellar Testnet. You start with {usd(1000000)}{" "}
-              in free test dollars.
+              Everything runs on Stellar Testnet. You start with $10,000 in free
+              test dollars.
             </dd>
           </div>
         </dl>

@@ -4,11 +4,12 @@ import { Funds } from "./Funds";
 import { Admin } from "./Admin";
 import {
   activate,
-  contractUrl,
+  close as closePosition,
   explorer,
   loadLive,
   readable,
-  trade as sendTrade,
+  type Panel,
+  type Run,
 } from "./chain";
 import { connectWallet, disconnectWallet, restore } from "./wallet";
 import {
@@ -43,13 +44,13 @@ import {
   tvl,
   account,
   percent,
-  type Act,
   type Desk,
   type Market,
 } from "./lib";
 import { Delta, Modal, Token, Spark, Row, Stat } from "./ui";
-import { Horizon, Instrument, Ticket, Balance, type Net } from "./Trade";
+import { Horizon, Instrument, Ticket, Balance } from "./Trade";
 import { Home } from "./Home";
+import { Paper } from "./Paper";
 import "./styles.css";
 const client = new QueryClient();
 function MarketList({ d, go }: { d: Desk; go: (m: Market) => void }) {
@@ -94,19 +95,33 @@ const Brand = () => (
     Tide
   </Link>
 );
+const Foot = ({
+  notice,
+  paper = true,
+}: {
+  notice?: string;
+  paper?: boolean;
+}) => (
+  <footer className="wrap">
+    <span>
+      <i />
+      {notice || "Stellar Testnet"}
+    </span>
+    {paper && (
+      <Link to="/paper">
+        Technical paper <ArrowRight size={14} />
+      </Link>
+    )}
+  </footer>
+);
 function Book({
-  d,
-  act,
+  live,
   busy,
+  run,
   history,
   tab,
-}: {
-  d: Desk;
-  act: Act;
-  busy: boolean;
-  history: boolean;
-  tab: (v: boolean) => void;
-}) {
+}: Panel & { history: boolean; tab: (v: boolean) => void }) {
+  const d = live.desk;
   const [selected, choose] = useState("");
   const trade = d.positions.find((p) => p.id === selected);
   const rows: Array<Desk["history"][number] | Desk["positions"][number]> =
@@ -184,18 +199,14 @@ function Book({
                   </td>
                   <td>
                     {"reason" in p ? (
-                      p.tx ? (
-                        <a
-                          className="blue"
-                          href={explorer + "tx/" + p.tx}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {p.reason}
-                        </a>
-                      ) : (
-                        p.reason
-                      )
+                      <a
+                        className="blue"
+                        href={explorer + "tx/" + p.tx}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {p.reason}
+                      </a>
                     ) : (
                       <button
                         className="outlineBtn"
@@ -225,15 +236,17 @@ function Book({
           <Row name="Realized P&L">
             <span className={color(trade.pnl)}>{signed(trade.pnl)}</span>
           </Row>
-          <Row name="Returned to wallet">{usd(trade.margin + trade.pnl)}</Row>
+          <Row name="Returned to your balance">
+            {usd(trade.margin + trade.pnl)}
+          </Row>
           <button
             className="primary"
             disabled={busy}
             onClick={() =>
-              act(
-                "/close",
-                { id: selected },
-                `Position closed · ${signed(trade.pnl)} realized`,
+              run(
+                () =>
+                  closePosition(live.address, trade, find(trade.market).mark),
+                (pnl) => `Position closed · ${signed(pnl)} realized`,
                 () => {
                   choose("");
                   tab(true);
@@ -261,7 +274,8 @@ function App() {
     retry: 1,
     refetchInterval: 20000,
   });
-  const d = chain.data?.desk;
+  const live = chain.data,
+    d = live?.desk;
   const nav = useNavigate(),
     path = useLocation().pathname;
   const [modal, dialog] = useState(""),
@@ -273,7 +287,7 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
-  if (path === "/")
+  if (path === "/" || path === "/paper")
     return (
       <>
         <header className="site">
@@ -290,19 +304,14 @@ function App() {
             </div>
           </div>
         </header>
+        {path === "/paper" && <div className="backdrop" aria-hidden="true" />}
         <main>
-          <Home d={d} marksAt={chain.data?.marksAt} />
+          {path === "/" ? <Home d={d} marksAt={live?.marksAt} /> : <Paper />}
         </main>
-        <footer className="wrap">
-          <span>
-            <i />
-            Stellar Testnet · No real funds
-          </span>
-          <span>TVL from DefiLlama</span>
-        </footer>
+        <Foot paper={path === "/"} />
       </>
     );
-  if (!d || !chain.data)
+  if (!live || !d)
     return (
       <div className="empty h-screen">
         <img width="52" src="./tide.svg" alt="Tide" />
@@ -332,22 +341,25 @@ function App() {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => tell(""), 4200);
   };
-  const run = async (job: () => Promise<unknown>, message: string) => {
+  const run: Run = async (job, message, done) => {
     if (busy) return;
     wait(true);
+    tell("");
     fail("");
     try {
-      await job();
+      const result = await job();
       await chain.refetch();
-      if (message) say(message);
+      done?.();
+      say(typeof message === "string" ? message : message(result));
+      // A trade's history row can arrive a moment after the trade itself.
+      window.setTimeout(() => void chain.refetch(), 3500);
     } catch (e) {
       fail(readable(e));
+      void chain.refetch();
     } finally {
       wait(false);
     }
   };
-  const open = (address: string) =>
-    run(() => activate(address), "Account activated with test XLM");
   const connect = async () => {
     let next = "";
     try {
@@ -361,38 +373,9 @@ function App() {
     dialog("Your funds");
   };
   const fund = () => (address ? dialog("Your funds") : void connect());
-  const net: Net = {
-    connected: !!address,
-    stale: chain.data.stale || chain.data.paused,
-    marksAt: chain.data.marksAt,
-    contractUrl,
-    fund,
-  };
-  const act: Act = async (route, data, message, done) => {
-    if (busy) return;
-    wait(true);
-    tell("");
-    fail("");
-    try {
-      const { result } = await sendTrade(address!, d, route, data);
-      await chain.refetch();
-      done?.();
-      say(
-        route === "/close"
-          ? `Position closed · ${signed(Number(result) / 100000)} realized`
-          : message,
-      );
-      // The trade's history row can arrive a moment after the trade itself.
-      window.setTimeout(() => void chain.refetch(), 3500);
-    } catch (e) {
-      fail(e instanceof Error ? e.message : "Request failed");
-      void chain.refetch();
-    } finally {
-      wait(false);
-    }
-  };
   const { equity, margin, unrealized, realized } = account(d);
-  const book = <Book d={d} act={act} busy={busy} history={history} tab={tab} />;
+  const panel = { live, busy, run };
+  const book = <Book {...panel} history={history} tab={tab} />;
   return (
     <>
       <header className="site">
@@ -455,14 +438,13 @@ function App() {
                   </button>
                 ))}
               </div>
-              <Instrument net={net} key={m.id} m={m} d={d} />
+              <Instrument key={m.id} m={m} live={live} />
               <aside>
                 <Ticket
-                  net={net}
+                  {...panel}
                   key={m.id}
                   m={m}
-                  d={d}
-                  act={act}
+                  fund={fund}
                   opened={() => {
                     tab(false);
                     if (window.innerWidth < 900)
@@ -474,7 +456,6 @@ function App() {
                         50,
                       );
                   }}
-                  busy={busy}
                   guide={() => dialog("How to trade")}
                 />
                 <Balance d={d} fund={address ? fund : undefined} />
@@ -506,42 +487,33 @@ function App() {
             {book}
           </div>
         )}
-        <footer>
-          <span>
-            <i />
-            {chain.data.notice || "Stellar Testnet · No real funds"}
-          </span>
-          <button onClick={() => dialog("How to trade")}>
-            How TVL perps work <ArrowRight size={14} />
-          </button>
-        </footer>
       </main>
+      <Foot notice={live.notice} />
       {modal && (
         <Modal title={modal} close={() => dialog("")}>
           {modal === "Choose market" ? (
             <MarketList d={d} go={go} />
           ) : modal === "Admin" ? (
-            <Admin live={chain.data} busy={busy} run={run} />
+            <Admin {...panel} />
           ) : modal === "Your funds" ? (
-            chain.data.address === address ? (
-              <Funds
-                live={chain.data}
-                busy={busy}
-                run={run}
-                activate={() => open(address)}
-                admin={
-                  [chain.data.admin, chain.data.pendingAdmin].includes(address)
-                    ? () => dialog("Admin")
-                    : undefined
-                }
-                disconnect={() => {
-                  dialog("");
-                  void disconnectWallet().then(() => setAddress(""));
-                }}
-              />
-            ) : (
-              <p>Loading your account…</p>
-            )
+            <Funds
+              {...panel}
+              activate={() =>
+                run(
+                  () => activate(live.address),
+                  "Account activated with test XLM",
+                )
+              }
+              admin={
+                [live.admin, live.pendingAdmin].includes(live.address)
+                  ? () => dialog("Admin")
+                  : undefined
+              }
+              disconnect={() => {
+                dialog("");
+                void disconnectWallet().then(() => setAddress(""));
+              }}
+            />
           ) : (
             <>
               <p>
@@ -563,22 +535,19 @@ function App() {
               <p>
                 Exposure = margin × leverage. Long P&L = exposure × (mark ÷
                 entry − 1); shorts reverse the sign. Losses stop at your margin.
-                On Testnet a position is liquidated once it has lost 90% of its
-                margin; you keep what is left, less up to 1% for the liquidator.
-                A win stops at the position size, which the pool sets aside when
-                you open. No trading fees or funding.
+                A position is liquidated once it has lost 90% of its margin; you
+                keep what is left, less up to 1% for the liquidator. A win stops
+                at the position size, which the pool sets aside when you open.
+                No trading fees or funding.
               </p>
               <h3>Data & chart</h3>
               <p>
-                Testnet prices are DefiLlama's TVL, posted to the contract by
-                Tide's feeder. Trading stops if they are over 30 minutes old.
-                Bars below the chart show how much TVL moved, not volume. Times
-                are UTC.
+                Prices are DefiLlama's TVL, posted to the contract by Tide's
+                feeder. Trading stops if they are over 30 minutes old. Bars
+                below the chart show how much TVL moved, not volume. Times are
+                UTC.
               </p>
-              <p>
-                TVL is rounded to $100 and P&L to cents. No real assets are
-                involved.
-              </p>
+              <p>TVL is rounded to $100 and P&L to cents.</p>
             </>
           )}
         </Modal>

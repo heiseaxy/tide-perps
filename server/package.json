@@ -3,18 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "dev": "node --watch --env-file-if-exists=.env --import tsx src/index.ts",
+    "build": "rm -rf dist && tsc",
+    "start": "NODE_ENV=production node --env-file-if-exists=.env dist/index.js"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
-    "cors": "^2.8.5",
-    "dotenv": "^17",
     "express": "^5"
   },
   "devDependencies": {
-    "@types/cors": "^2",
     "@types/express": "^5",
     "tsx": "^4"
   }

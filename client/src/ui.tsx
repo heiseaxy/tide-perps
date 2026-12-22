@@ -1,8 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
-import type { SymbolId, Market } from "./lib";
-import { color, percent, stats } from "./lib";
-// Small original geometric protocol glyphs, no hotlinked assets.
+import { color, percent, stats, type Market, type SymbolId } from "./lib";
 export function Token({ id, size = 28 }: { id: SymbolId; size?: number }) {
   const shapes = {
     lido: (

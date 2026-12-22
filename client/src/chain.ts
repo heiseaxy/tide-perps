@@ -2,23 +2,24 @@ import { Networks, contract, rpc } from "@stellar/stellar-sdk";
 import deployment from "../../deployment.json";
 import specs from "../../contracts/spec.json";
 import {
-  getJson,
   symbols,
   type Candle,
+  type ChainPosition,
   type Desk,
   type Fill,
   type Market,
+  type Position,
+  type Side,
 } from "./lib";
 import { signer } from "./wallet";
-// Everything here talks to the contract directly. Our own server only supplies charts and history.
+// Money and positions come straight from the contract. Our server only supplies charts and history.
 const rpcUrl = "https://soroban-testnet.stellar.org";
 const server = new rpc.Server(rpcUrl, { timeout: 20000 });
 export const explorer = "https://stellar.expert/explorer/testnet/";
 export const contractUrl = explorer + "contract/" + deployment.tide;
 const UNIT = 100000n; // token units (7 decimals) per cent
-const NAMES = ["Lido", "Aave", "Morpho", "Uniswap", "Ethena"];
-export const MAX_AGE = 30 * 60; // seconds; the contract refuses trades on older marks
-const FEED_DEAD = 24 * 3600;
+const MAX_AGE = 30 * 60; // seconds; the contract refuses trades on older marks
+const DAY = 86400000;
 
 type Tx = contract.AssembledTransaction<any>;
 type Methods = Record<string, (args?: object) => Promise<Tx>>;
@@ -80,7 +81,7 @@ export function readable(e: unknown, name = "tide") {
     return "This account has no test XLM yet. Open the wallet menu to activate it.";
   return text.split("\n")[0].slice(0, 220) || "The request failed.";
 }
-async function run(
+async function send(
   name: "tide" | "token",
   address: string,
   method: string,
@@ -88,34 +89,21 @@ async function run(
 ) {
   try {
     const tx = await connect(name, address)[method](args);
-    const sim = tx.simulation;
-    if (sim && rpc.Api.isSimulationError(sim)) throw Error(sim.error);
+    if (tx.simulation && rpc.Api.isSimulationError(tx.simulation))
+      throw Error(tx.simulation.error);
     const sent = await tx.signAndSend();
-    const done = sent.getTransactionResponse;
-    if (done?.status !== "SUCCESS")
+    if (sent.getTransactionResponse?.status !== "SUCCESS")
       throw Error(
         "The network did not confirm this. Refresh before trying again.",
       );
-    return {
-      result: sent.result,
-      hash: sent.sendTransactionResponse?.hash ?? "",
-    };
+    return sent.result;
   } catch (e) {
     throw new Plain(readable(e, name));
   }
 }
 
-type RawPosition = {
-  id: number;
-  market: number;
-  long: boolean;
-  margin: bigint;
-  leverage: number;
-  entry: bigint;
-  opened: bigint;
-};
 /** Same rule as the contract: down to a cent, between −margin and +size. */
-function profit(p: RawPosition, mark: bigint) {
+function profit(p: ChainPosition, mark: bigint) {
   const size = (p.margin / UNIT) * BigInt(p.leverage);
   const top = size * (mark - p.entry) * (p.long ? 1n : -1n);
   let pnl = top / p.entry;
@@ -126,26 +114,36 @@ function profit(p: RawPosition, mark: bigint) {
 export type Live = {
   desk: Desk;
   address: string;
-  /** Test dollars and XLM still in the wallet; null when the account is not active. */
   wallet: number;
+  /** null until the account is activated */
   xlm: number | null;
   marksAt: number;
   stale: boolean;
-  canClose: boolean;
   paused: boolean;
-  /** Pool money, all of it and the part no open position needs. */
   pool: number;
+  /** Pool money that no open position needs. */
   free: number;
   admin: string;
   pendingAdmin: string;
   notice: string;
 };
+/** Sends one transaction, refreshes the desk and reports the outcome. */
+export type Run = <T>(
+  job: () => Promise<T>,
+  message: string | ((result: T) => string),
+  done?: () => void,
+) => void;
+export type Panel = { live: Live; busy: boolean; run: Run };
+async function getJson<T>(path: string): Promise<T> {
+  const r = await fetch("/api" + path, { signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw Error(`HTTP ${r.status}`);
+  return r.json();
+}
 type Charts = { daily: Candle[][]; marks: { time: number; marks: number[] }[] };
 let charts: { at: number; data: Charts } | undefined;
 async function loadCharts() {
   if (charts && Date.now() - charts.at < 60000) return charts.data;
-  const data = await getJson<Charts>("/chain/charts");
-  // The server may still be fetching history on its first run.
+  const data = await getJson<Charts>("/charts");
   if (data.daily.every((d) => d.length)) charts = { at: Date.now(), data };
   return data;
 }
@@ -169,7 +167,7 @@ export async function loadLive(address: string): Promise<Live> {
     loadCharts().catch(() => null),
     address
       ? getJson<{ fills: Fill[]; current: boolean }>(
-          "/chain/history/" + address,
+          "/history/" + address,
         ).catch(() => null)
       : { fills: [], current: true },
   ]);
@@ -177,32 +175,40 @@ export async function loadLive(address: string): Promise<Live> {
     marks: bigint[] = state.marks;
   if (!marks.length)
     throw new Plain("The TVL feed has not started yet. Try again in a minute.");
+  const start = Math.floor(Date.now() / DAY) * DAY,
+    posted = (chart?.marks ?? []).filter((m) => m.time >= start);
   const markets: Market[] = symbols.map((id, i) => {
     const mark = Number(marks[i]),
-      bars = (chart?.daily[i] ?? []).map((b) => ({ ...b }));
-    const last = bars.at(-1);
-    if (last) {
-      // Today's candle: DefiLlama's opening value, then every value posted to the contract.
-      const start = Math.floor(Date.now() / 86400000) * 86400000;
-      const today = (chart?.marks ?? [])
-        .filter((m) => m.time >= start)
-        .map((m) => m.marks[i]);
-      last.c = mark;
-      last.h = Math.max(last.o, mark, ...today);
-      last.l = Math.min(last.o, mark, ...today);
-    } else bars.push({ time: at, o: mark, h: mark, l: mark, c: mark });
-    return { id, name: NAMES[i], mark, bars };
+      today = posted.map((m) => m.marks[i]),
+      bars = [...(chart?.daily[i] ?? [])],
+      last = bars.at(-1);
+    // Today's candle: its opening value, then every value posted to the contract.
+    const o =
+      last && last.time >= start
+        ? bars.pop()!.o
+        : (today[0] ?? last?.c ?? mark);
+    const all = [o, mark, ...today];
+    bars.push({
+      time: start,
+      o,
+      h: Math.max(...all),
+      l: Math.min(...all),
+      c: mark,
+    });
+    return { id, name: id[0].toUpperCase() + id.slice(1), mark, bars };
   });
-  const positions = ((account?.positions ?? []) as RawPosition[]).map((p) => ({
-    id: String(p.id),
-    market: symbols[p.market],
-    side: p.long ? ("long" as const) : ("short" as const),
-    margin: Number(p.margin / UNIT),
-    leverage: p.leverage,
-    entry: Number(p.entry),
-    opened: Number(p.opened) * 1000,
-    pnl: profit(p, marks[p.market]),
-  }));
+  const positions = ((account?.positions ?? []) as ChainPosition[]).map(
+    (p) => ({
+      id: String(p.id),
+      market: symbols[p.market],
+      side: p.long ? ("long" as const) : ("short" as const),
+      margin: Number(p.margin / UNIT),
+      leverage: p.leverage,
+      entry: Number(p.entry),
+      opened: Number(p.opened) * 1000,
+      pnl: profit(p, marks[p.market]),
+    }),
+  );
   const age = Date.now() / 1000 - Number(state.marks_at);
   return {
     address,
@@ -210,7 +216,6 @@ export async function loadLive(address: string): Promise<Live> {
     xlm,
     marksAt: at,
     stale: age > MAX_AGE,
-    canClose: age <= MAX_AGE || age > FEED_DEAD,
     paused: state.paused,
     pool: Number(BigInt(state.pool) / UNIT),
     admin: state.admin,
@@ -237,57 +242,47 @@ export async function activate(address: string) {
       "Stellar's test faucet did not answer. Try again in a minute.",
     );
 }
-export const faucet = (address: string) =>
-  run("token", address, "faucet", { to: address });
-export const deposit = (address: string, cents: number) =>
-  run("tide", address, "deposit", {
-    user: address,
-    amount: BigInt(cents) * UNIT,
-  });
-export const withdraw = (address: string, cents: number) =>
-  run("tide", address, "withdraw", {
-    user: address,
-    amount: BigInt(cents) * UNIT,
-  });
 const money = (cents: number) => BigInt(cents) * UNIT;
+export const faucet = (to: string) => send("token", to, "faucet", { to });
+export const deposit = (user: string, cents: number) =>
+  send("tide", user, "deposit", { user, amount: money(cents) });
+export const withdraw = (user: string, cents: number) =>
+  send("tide", user, "withdraw", { user, amount: money(cents) });
 export const admin = {
-  accept: (a: string) => run("tide", a, "accept_admin", {}),
-  propose: (a: string, to: string) =>
-    run("tide", a, "propose_admin", { new_admin: to }),
+  accept: (a: string) => send("tide", a, "accept_admin", {}),
+  propose: (a: string, new_admin: string) =>
+    send("tide", a, "propose_admin", { new_admin }),
   pause: (a: string, paused: boolean) =>
-    run("tide", a, "set_paused", { paused }),
-  fund: (a: string, cents: number) =>
-    run("tide", a, "fund", { from: a, amount: money(cents) }),
+    send("tide", a, "set_paused", { paused }),
+  fund: (from: string, cents: number) =>
+    send("tide", from, "fund", { from, amount: money(cents) }),
   defund: (a: string, cents: number) =>
-    run("tide", a, "defund", { amount: money(cents) }),
+    send("tide", a, "defund", { amount: money(cents) }),
 };
-/** Orders carry a price limit 1% away from what the trader saw; the contract enforces it. */
+/** The worst mark a trader accepts: 1% from the one shown. */
 const limit = (mark: number, up: boolean) =>
   BigInt(up ? Math.ceil(mark * 1.01) : Math.floor(mark * 0.99));
-export async function trade(
-  address: string,
-  d: Desk,
-  route: string,
-  data: any,
-) {
-  if (route === "/orders") {
-    const m = d.markets.find((m) => m.id === data.market)!,
-      long = data.side === "long";
-    return run("tide", address, "open", {
-      user: address,
-      market: symbols.indexOf(m.id),
-      long,
-      margin: BigInt(data.margin) * UNIT,
-      leverage: data.leverage,
-      limit: limit(m.mark, long),
-    });
-  }
-  const p = d.positions.find((p) => p.id === data.id);
-  if (!p) throw new Plain("That position is already closed.");
-  const { mark } = d.markets.find((m) => m.id === p.market)!;
-  return run("tide", address, "close", {
-    user: address,
-    id: Number(p.id),
-    limit: limit(mark, p.side === "short"),
+export const open = (
+  user: string,
+  m: Market,
+  side: Side,
+  margin: number,
+  leverage: number,
+) =>
+  send("tide", user, "open", {
+    user,
+    market: symbols.indexOf(m.id),
+    long: side === "long",
+    margin: money(margin),
+    leverage,
+    limit: limit(m.mark, side === "long"),
   });
-}
+/** Returns the realized P&L in cents. */
+export const close = async (user: string, p: Position, mark: number) =>
+  Number(
+    (await send("tide", user, "close", {
+      user,
+      id: Number(p.id),
+      limit: limit(mark, p.side === "short"),
+    })) / UNIT,
+  );

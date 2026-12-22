@@ -14,6 +14,9 @@ import {
   type Desk,
   type Market,
 } from "./lib";
+const UP = "#5fd0bf",
+  DOWN = "#ff6252",
+  tone = (b: Candle) => (b.c >= b.o ? UP : DOWN);
 function group(bars: Candle[], days: number) {
   const data = bars.slice(-days),
     step = days === 365 ? 4 : 1,
@@ -100,7 +103,8 @@ export default function Chart({
     high = max + extent * (min === max ? 0.5 : 0.06);
   const x = (i: number) => left + dx * (i + 0.5),
     y = (v: number) => top + ((high - v) / (high - low)) * (base - top),
-    dy = y(m.mark);
+    dy = y(m.mark),
+    now = line ? UP : tone(data[n - 1]);
   // Far levels sit at the edge with an arrow. Labels are pushed apart so none overlap.
   const marks = levels
     .map((l) => ({
@@ -120,12 +124,11 @@ export default function Chart({
   const grid = Array.from({ length: ticks }, (_, i) =>
     Math.round((i * (n - 1)) / Math.max(1, ticks - 1)),
   );
-  const date = (time: number, full = false) =>
-    new Date(time).toLocaleString("en-GB", {
+  const date = (time: number) =>
+    new Date(time).toLocaleDateString("en-GB", {
       timeZone: "UTC",
       month: "short",
       day: "numeric",
-      ...(full ? { hour: "2-digit", minute: "2-digit" } : {}),
     });
   const format = (v: number) => tvl(v, extent / max < 0.01 ? 4 : 2);
   return (
@@ -175,13 +178,11 @@ export default function Chart({
         </div>
       </div>
       <div className="ohlc">
-        {hover !== null ? (
-          <span>{date(selected.time, true)} UTC</span>
-        ) : (
-          <span>
-            {m.id.toUpperCase()} · {days === 365 ? "4D" : "1D"}
-          </span>
-        )}
+        <span>
+          {hover !== null
+            ? date(selected.time)
+            : `${m.id.toUpperCase()} · ${days === 365 ? "4D" : "1D"}`}
+        </span>
         {(["o", "h", "l", "c"] as const).map((k) => (
           <span key={k}>
             {k.toUpperCase()}{" "}
@@ -278,13 +279,13 @@ export default function Chart({
                 <polyline
                   points={data.map((b, i) => `${x(i)},${y(b.c)}`).join(" ")}
                   fill="none"
-                  stroke="#5fd0bf"
+                  stroke={UP}
                   strokeWidth="2"
                 />
               </>
             )}
             {data.map((b, i) => {
-              const fill = b.c >= b.o ? "#5fd0bf" : "#ff6252",
+              const fill = tone(b),
                 bw = Math.max(1, Math.min(18, dx * 0.7)),
                 bar = (diff(b) / largest) * 38 + 1;
               return (
@@ -320,27 +321,13 @@ export default function Chart({
             <text x={right + 9} y={h - 38}>
               |Δ TVL|
             </text>
-            <g
-              fill={
-                line
-                  ? "#5fd0bf"
-                  : data[n - 1].c >= data[n - 1].o
-                    ? "#5fd0bf"
-                    : "#ff6252"
-              }
-            >
+            <g fill={now}>
               <line
                 x1={left}
                 x2={right}
                 y1={dy}
                 y2={dy}
-                stroke={
-                  line
-                    ? "#5fd0bf"
-                    : data[n - 1].c >= data[n - 1].o
-                      ? "#5fd0bf"
-                      : "#ff6252"
-                }
+                stroke={now}
                 strokeDasharray="4 4"
               />
               <rect x={right} y={dy - 11} width={76} height={22} />

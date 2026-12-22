@@ -1,6 +1,6 @@
 # Tide
 
-Trade the change in a protocol's **total value locked (TVL)**, not the price of its token. Long or short, 1–5×, no expiry. Runs on **Stellar Testnet** with free test money. No real funds.
+Trade the change in a protocol's **total value locked (TVL)**, not the price of its token. Long or short, 1–5×, no expiry. Runs on **Stellar Testnet**.
 
 ## Start
 
@@ -10,6 +10,8 @@ Node 24 or newer.
 npm ci --ignore-scripts
 npm run dev        # http://127.0.0.1:5173
 ```
+
+To host it, run `npm run build && npm start`: one process serves the site, the API and the keeper. It needs `FEEDER_SECRET`, `HOST=0.0.0.0`, `PORT`, and a disk that survives restarts for `DB_PATH`. Run only one copy.
 
 `npm run dev` starts the site, a small server, and the keeper that posts TVL to the contract. **Trading needs the keeper running:** if no TVL is posted for 30 minutes, the contract stops trades until the next post. Withdrawals always work.
 
@@ -33,7 +35,7 @@ The contract's admin sees **Admin controls** in the wallet menu: pool money, pau
 
 ## Look
 
-Void black `#070707`, bone `#F3EDD8`, orange `#FD8A46`; teal `#5FD0BF` for up and long, red `#FF6252` for down and short. League Gothic for titles and big figures, Manrope for text, JetBrains Mono for labels, all open licence. Panels have two cut corners. The style is inspired by retronovaworld.com; none of its artwork, fonts or code is used here.
+Void black `#070707`, bone `#F3EDD8`, orange `#FD8A46`; teal `#5FD0BF` for up and long, red `#FF6252` for down and short. League Gothic for titles and big figures, Manrope for text, JetBrains Mono for labels, all open licence. Panels have two cut corners. The style is inspired by retronovaworld.com, with none of its artwork, fonts or code.
 
 The art is Tide's own, drawn by `brand/scene.glsl`. The last number is the water level, so the same view can show a high or a low tide:
 
@@ -45,17 +47,7 @@ npm run art -- low.png 880 1100 1.15 .22 -.03 2 -1.12  # low tide
 
 It needs Google Chrome and a graphics card. Pictures used by the site are in `client/src/art/`.
 
-## Rules
-
-- P&L = margin × leverage × TVL change since entry, rounded down to a cent.
-- A loss stops at the margin. A win stops at the position size, which the pool sets aside when the position opens.
-- A position can be liquidated once it has lost 90% of its margin. The trader keeps what is left, less up to 1% of the margin for the liquidator.
-- Orders carry a limit 1% from the price shown. The contract refuses anything worse.
-- Margin $1–$10,000, 10 open positions per account. No trading fees or funding.
-
-## TVL feed
-
-The keeper reads `api.llama.fi/tvl/{protocol}` every 5 minutes. It posts when a value changes, and at least every 12 minutes. A jump above 10% must appear in two readings in a row, and the contract accepts at most 10% per update, at least 4 minutes apart. Each read is tried four times. If any protocol still fails, nothing is posted and it tries again 30 seconds later; liquidation checks carry on.
+The rules, the TVL feed, security and known limits are in the technical paper: `client/src/Paper.tsx`, shown at `#/paper`. **If the contract or keeper changes, update the paper.**
 
 ## Tests
 
@@ -67,4 +59,8 @@ The keeper reads `api.llama.fi/tvl/{protocol}` every 5 minutes. It posts when a 
 | `npm run test:testnet` | The full wallet journey with real Testnet transactions (needs `npm run dev`) |
 | `node tests/liquidation.mjs` | A real liquidation by the keeper on a throwaway contract, about 9 minutes |
 
-See [SECURITY.md](SECURITY.md) for what is trusted and what must change before real money, and [contracts/README.md](contracts/README.md) for deploying.
+## Keys
+
+The exchange's admin is the owner's wallet. `tide-admin` (Mac keychain) deployed both contracts and can mint tUSD. The feeder's key is in `server/.env`. The contract is not audited; section 9 of the paper lists what must change before Mainnet.
+
+See [contracts/README.md](contracts/README.md) for deploying.

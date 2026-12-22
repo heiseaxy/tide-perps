@@ -6,12 +6,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Row } from "./ui";
-import { usd } from "./lib";
-import { deposit, explorer, faucet, withdraw, type Live } from "./chain";
-type Props = {
-  live: Live;
-  busy: boolean;
-  run: (job: () => Promise<unknown>, message: string) => void;
+import { cents, usd } from "./lib";
+import { deposit, explorer, faucet, withdraw, type Panel } from "./chain";
+type Props = Panel & {
   activate: () => void;
   disconnect: () => void;
   admin?: () => void;
@@ -20,13 +17,11 @@ export function Funds({ live, busy, run, activate, disconnect, admin }: Props) {
   const { address, wallet, xlm, desk } = live;
   const [out, setOut] = useState(false),
     [amount, set] = useState("1000");
-  const cents = /^\d+(\.\d{0,2})?$/.test(amount)
-      ? Math.round(Number(amount) * 100)
-      : 0,
+  const amountCents = cents(amount),
     max = out ? desk.available : wallet,
-    error = !cents
+    error = !amountCents
       ? "Enter a dollar amount with up to two decimals."
-      : cents > max
+      : amountCents > max
         ? `You have ${usd(max)} ${out ? "on Tide" : "in your wallet"}.`
         : "";
   if (xlm === null)
@@ -34,7 +29,7 @@ export function Funds({ live, busy, run, activate, disconnect, admin }: Props) {
       <>
         <p>
           This is a new Testnet account. Activate it with free test XLM, which
-          pays the network's fees. It has no real value.
+          pays the network's fees.
         </p>
         <button className="primary" disabled={busy} onClick={activate}>
           {busy ? "Activating…" : "Activate account"}
@@ -82,8 +77,8 @@ export function Funds({ live, busy, run, activate, disconnect, admin }: Props) {
             e.preventDefault();
             if (error || busy) return;
             run(
-              () => (out ? withdraw : deposit)(address, cents),
-              `${usd(cents)} ${out ? "withdrawn to your wallet" : "deposited"}`,
+              () => (out ? withdraw : deposit)(address, amountCents),
+              `${usd(amountCents)} ${out ? "withdrawn to your wallet" : "deposited"}`,
             );
           }}
         >

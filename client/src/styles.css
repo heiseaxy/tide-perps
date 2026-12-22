@@ -78,7 +78,7 @@ small,
 .stat > span,
 .ohlc,
 footer,
-.paper {
+.net {
   font: 600 12px/1.4 var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -198,8 +198,8 @@ nav a,
 .sectionHead,
 .toolbar,
 footer,
-footer span,
-.paper,
+footer :is(span, a),
+.net,
 .notice {
   display: flex;
   align-items: center;
@@ -236,7 +236,7 @@ footer span,
   padding: 8px;
 }
 .icon:hover,
-footer button:hover,
+footer a:hover,
 .mini:hover {
   color: var(--orange);
 }
@@ -612,7 +612,7 @@ form,
 .primary.short:not(:disabled):hover {
   background: #ff8a7d;
 }
-.paper {
+.net {
   justify-content: center;
   color: var(--muted);
   gap: 6px;
@@ -719,7 +719,7 @@ footer i {
   height: 6px;
   background: var(--up);
 }
-footer button {
+footer a {
   font-size: 11px;
 }
 .page {
@@ -1073,6 +1073,159 @@ dialog h2 {
   text-align: right;
 }
 
+/* Technical paper */
+.doc {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 760px);
+  gap: 48px clamp(32px, 7vw, 130px);
+  padding: clamp(40px, 12vh, 130px) 0 80px;
+}
+.doc > header {
+  grid-column: 1/3;
+}
+.doc h1 {
+  font-size: clamp(60px, 9vw, 140px);
+  max-width: 9em;
+  text-wrap: balance;
+  text-shadow: 0 1px 18px #070707a0;
+}
+.doc > header p {
+  font: 600 13px var(--mono);
+  margin-top: 20px;
+}
+.doc nav {
+  position: sticky;
+  top: 32px;
+  height: auto;
+  align-self: start;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.doc nav button {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.doc nav button:hover {
+  color: var(--orange);
+}
+.doc section {
+  margin-top: 72px;
+  scroll-margin-top: 24px;
+}
+.doc h2 {
+  font-size: 48px;
+  margin-bottom: 22px;
+}
+.doc :is(p, li) {
+  font-size: 16.5px;
+  line-height: 1.7;
+  color: #d3cdb9;
+  overflow-wrap: anywhere;
+}
+.doc :is(p, ul) + :is(p, ul),
+.doc ol + p,
+.doc li + li {
+  margin-top: 16px;
+}
+.doc :is(p, li) b {
+  color: var(--ink);
+}
+.doc ul {
+  list-style: square;
+  padding-left: 20px;
+}
+.doc .abstract {
+  font-size: 20px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.doc pre {
+  margin: 22px 0;
+  padding: 18px 22px;
+  border-left: 2px solid var(--orange);
+  background: var(--raise);
+  font: 500 15px/1.8 var(--mono);
+  overflow-x: auto;
+}
+.doc .scroll {
+  overflow-x: auto;
+  margin-top: 28px;
+  border-top: 1px solid var(--edge);
+}
+.doc table {
+  text-align: left;
+}
+.doc :is(td, th) {
+  padding: 11px 20px 11px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.doc td {
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: normal;
+}
+.doc :is(.caption, figcaption) {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 10px 0 28px;
+}
+.doc figure {
+  margin: 32px 0;
+  max-width: 600px;
+}
+.doc figure text {
+  font: 500 12px var(--mono);
+  fill: var(--muted);
+}
+.doc figure .name {
+  font-size: 14px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+.doc .grid {
+  stroke: var(--line);
+}
+.doc .limit {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.flow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 26px;
+  margin-bottom: 28px;
+}
+.doc .flow li {
+  position: relative;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  background: var(--raise);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: normal;
+}
+.flow b {
+  display: block;
+  margin-bottom: 6px;
+  font: 700 13px var(--mono);
+}
+.flow li + li::before {
+  content: "→";
+  position: absolute;
+  left: -21px;
+  top: calc(50% - 10px);
+  color: var(--orange);
+}
+.flow li:last-child::before {
+  content: "←";
+}
+
 @media (max-width: 1320px) {
   .desk {
     grid-template-columns: minmax(0, 1fr) 330px;
@@ -1110,6 +1263,15 @@ dialog h2 {
   }
 }
 @media (max-width: 900px) {
+  .doc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .doc > header {
+    grid-column: 1;
+  }
+  .doc nav {
+    position: static;
+  }
   .desk {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
@@ -1314,6 +1476,14 @@ dialog h2 {
   }
 }
 @media (max-width: 600px) {
+  .flow {
+    grid-template-columns: 1fr;
+  }
+  .flow li + li::before {
+    left: 50%;
+    top: -23px;
+    rotate: 90deg;
+  }
   .tides {
     grid-template-columns: 1fr;
   }
