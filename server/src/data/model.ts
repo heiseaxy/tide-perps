@@ -11,7 +11,7 @@ export type Candle = {
 export type Market = {
   id: SymbolId;
   name: string;
-  mode: "demo" | "snapshot" | "scenario";
+  mode: "demo" | "snapshot" | "scenario" | "live";
   asOf: number;
   mark: number;
   bars: Candle[];
@@ -31,6 +31,8 @@ export type Fill = Position & {
   closed: number;
   pnl: number;
   reason: "Closed" | "Liquidated";
+  /** Testnet transaction hash */
+  tx?: string;
 };
 export type Wallet = {
   available: number;

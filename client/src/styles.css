@@ -168,13 +168,30 @@ footer span,
 footer button:hover {
   color: var(--blue);
 }
-.network,
 .mini {
   font-size: 11px;
   color: var(--muted);
 }
-.network:hover,
 .mini:hover {
+  color: var(--blue);
+}
+.modes {
+  display: flex;
+  border: 1px solid var(--line);
+}
+.modes button {
+  padding: 7px 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.modes button[aria-pressed="true"] {
+  background: var(--pale);
+  color: var(--blue);
+}
+form.funds {
+  padding: 18px 0 0;
+}
+.amount .mini {
   color: var(--blue);
 }
 nav {
@@ -657,6 +674,9 @@ td a {
   align-items: center;
   gap: 8px;
 }
+td a.blue {
+  display: inline;
+}
 td a:hover {
   color: var(--blue);
 }
@@ -855,9 +875,6 @@ dialog h2 {
   .ticker button {
     justify-content: center;
   }
-  .network {
-    font-size: 10px;
-  }
   .actions {
     gap: 8px;
   }
@@ -899,10 +916,6 @@ dialog h2 {
   }
   .mast nav {
     gap: 14px;
-  }
-  .network {
-    font-size: 0;
-    gap: 0;
   }
   .ticker {
     overflow: auto;
@@ -963,8 +976,9 @@ dialog h2 {
   .wallet {
     font-size: 11px;
   }
-  .network {
-    padding: 5px;
+  .modes button {
+    padding: 7px 6px;
+    font-size: 10px;
   }
   .summary {
     display: grid;

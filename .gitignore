@@ -7,3 +7,5 @@ coverage/
 *.sqlite*
 .vite/
 .stellar/
+target/
+test_snapshots/

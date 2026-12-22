@@ -1,5 +1,15 @@
 import { createRoot } from "react-dom/client";
 import { useState, useRef, useEffect } from "react";
+import { Funds } from "./Funds";
+import {
+  activate,
+  contractUrl,
+  explorer,
+  loadLive,
+  readable,
+  trade as sendTrade,
+} from "./chain";
+import { connectWallet, disconnectWallet, restore } from "./wallet";
 import {
   HashRouter,
   Link,
@@ -24,7 +34,6 @@ import {
   CheckCircle2,
   X,
   Search,
-  Orbit,
 } from "lucide-react";
 import {
   load,
@@ -41,8 +50,7 @@ import {
   type Market,
 } from "./lib";
 import { Delta, Modal, Token, Spark, Row, Stat } from "./ui";
-import { Instrument, Ticket, Balance, type Order } from "./Trade";
-import { Testnet } from "./Testnet";
+import { Instrument, Ticket, Balance, type Net } from "./Trade";
 import "./styles.css";
 const client = new QueryClient();
 function MarketList({ d, go }: { d: Desk; go: (m: Market) => void }) {
@@ -69,10 +77,12 @@ function MarketList({ d, go }: { d: Desk; go: (m: Market) => void }) {
               {m.name} TVL
               <small>
                 {m.mode === "demo"
-                  ? "Demo · 24h"
-                  : m.mode === "scenario"
-                    ? "Simulation · session"
-                    : "Snapshot · session"}
+                  ? "Practice · 24h"
+                  : m.mode === "live"
+                    ? "Today (UTC)"
+                    : m.mode === "scenario"
+                      ? "Simulation · session"
+                      : "Snapshot · session"}
               </small>
             </span>
             <Spark m={m} />
@@ -93,7 +103,9 @@ function Book({
   busy,
   history,
   tab,
+  live,
 }: {
+  live: boolean;
   d: Desk;
   act: Act;
   busy: boolean;
@@ -158,9 +170,11 @@ function Book({
                               })
                             : p.mode === "demo"
                               ? "TVL-PERP"
-                              : p.mode === "scenario"
-                                ? "SIMULATED"
-                                : "SNAPSHOT"}
+                              : p.mode === "live"
+                                ? `#${p.id}`
+                                : p.mode === "scenario"
+                                  ? "SIMULATED"
+                                  : "SNAPSHOT"}
                         </small>
                       </span>
                     </Link>
@@ -181,7 +195,18 @@ function Book({
                   </td>
                   <td>
                     {"reason" in p ? (
-                      p.reason
+                      p.tx ? (
+                        <a
+                          className="blue"
+                          href={explorer + "tx/" + p.tx}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {p.reason}
+                        </a>
+                      ) : (
+                        p.reason
+                      )
                     ) : (
                       <button
                         className="outlineBtn"
@@ -227,24 +252,46 @@ function Book({
               )
             }
           >
-            Confirm close
+            {busy && live ? "Confirm in your wallet…" : "Confirm close"}
           </button>
         </Modal>
       )}
     </section>
   );
 }
+const modeKey = "tide.mode";
 function App() {
-  const {
-    data: d,
-    isError,
-    refetch,
-  } = useQuery({
+  const [live, setLive] = useState(
+      localStorage.getItem(modeKey) !== "practice",
+    ),
+    // undefined until the last visit's wallet has been looked up
+    [address, setAddress] = useState<string>();
+  useEffect(() => {
+    void restore().then(setAddress);
+  }, []);
+  const practice = useQuery({
     queryKey: ["desk"],
     queryFn: load,
+    enabled: !live,
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const chain = useQuery({
+    queryKey: ["live", address],
+    queryFn: () => loadLive(address!),
+    enabled: live && address !== undefined,
+    retry: 1,
+    refetchInterval: 20000,
+  });
+  const d = live ? chain.data?.desk : practice.data,
+    isError = live ? chain.isError : practice.isError,
+    refetch = live ? chain.refetch : practice.refetch;
+  const choose = (next: boolean) => {
+    localStorage.setItem(modeKey, next ? "live" : "practice");
+    setLive(next);
+    tab(false);
+    dialog("");
+  };
   const nav = useNavigate(),
     path = useLocation().pathname;
   const [modal, dialog] = useState(""),
@@ -252,23 +299,27 @@ function App() {
     [note, tell] = useState(""),
     [problem, fail] = useState(""),
     [history, tab] = useState(false),
-    [move, setMove] = useState("5"),
-    [order, stage] = useState<Order>();
+    [move, setMove] = useState("5");
   const timer = useRef<number>(0);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
-  if (isError || !d)
+  if (!d)
     return (
       <div className="empty h-screen">
         <img width="52" src="./tide.svg" alt="Tide" />
         {isError ? (
           <>
             <p>
-              Unable to load the demo wallet. Check that the API is running.
+              {live
+                ? readable(chain.error)
+                : "Unable to load the practice wallet. Check that the API is running."}
             </p>
             <button className="outlineBtn" onClick={() => refetch()}>
               Retry
+            </button>
+            <button className="outlineBtn" onClick={() => choose(!live)}>
+              {live ? "Use practice mode" : "Use Testnet"}
             </button>
           </>
         ) : (
@@ -285,23 +336,78 @@ function App() {
     dialog("");
     nav("/trade/" + item.id);
   };
+  const say = (message: string) => {
+    tell(message);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => tell(""), 4200);
+  };
+  const run = async (job: () => Promise<unknown>, message: string) => {
+    if (busy) return;
+    wait(true);
+    fail("");
+    try {
+      await job();
+      await chain.refetch();
+      if (message) say(message);
+    } catch (e) {
+      fail(readable(e));
+    } finally {
+      wait(false);
+    }
+  };
+  const open = (address: string) =>
+    run(() => activate(address), "Account activated with test XLM");
+  const connect = async () => {
+    let next = "";
+    try {
+      next = await connectWallet();
+    } catch (e) {
+      // Closing the wallet list is not an error worth a dialog.
+      if (!/^Cancelled/.test(readable(e))) fail(readable(e));
+      return;
+    }
+    setAddress(next);
+    dialog("Your funds");
+  };
+  const fund = () => (address ? dialog("Your funds") : void connect());
+  const net: Net | undefined =
+    live && chain.data
+      ? {
+          connected: !!address,
+          stale: chain.data.stale || chain.data.paused,
+          marksAt: chain.data.marksAt,
+          contractUrl,
+          fund,
+        }
+      : undefined;
   const act: Act = async (route, data, message, done) => {
     if (busy) return;
     wait(true);
     tell("");
     fail("");
     try {
+      if (live) {
+        const { result } = await sendTrade(address!, d, route, data);
+        await chain.refetch();
+        done?.();
+        say(
+          route === "/close"
+            ? `Position closed · ${signed(Number(result) / 100000)} realized`
+            : message,
+        );
+        // The trade's history row can arrive a moment after the trade itself.
+        window.setTimeout(() => void chain.refetch(), 3500);
+        return;
+      }
       const next = await send(route, { ...data, revision: d.revision });
       client.setQueryData(["desk"], next);
       done?.();
       const count = next.history.length - d.history.length;
-      tell(
+      say(
         count > 0 && route !== "/close"
           ? `${message} · ${count} liquidated`
           : message,
       );
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => tell(""), 4200);
     } catch (e) {
       fail(e instanceof Error ? e.message : "Request failed");
       void refetch();
@@ -310,11 +416,9 @@ function App() {
     }
   };
   const { equity, margin, unrealized, realized } = account(d);
-  const book = <Book d={d} act={act} busy={busy} history={history} tab={tab} />;
-  const stellar = (o?: Order) => {
-    stage(o);
-    dialog("Stellar Testnet");
-  };
+  const book = (
+    <Book d={d} act={act} busy={busy} history={history} tab={tab} live={live} />
+  );
   return (
     <>
       <header>
@@ -338,12 +442,14 @@ function App() {
             </NavLink>
           </nav>
           <div className="actions">
-            <button className="network" onClick={() => stellar()}>
-              <Orbit size={17} />
-              {import.meta.env.VITE_CONTRACT_ID
-                ? "Stellar Testnet"
-                : "Stellar · Local"}
-            </button>
+            <div className="modes" role="group" aria-label="Trading mode">
+              <button aria-pressed={live} onClick={() => choose(true)}>
+                Testnet
+              </button>
+              <button aria-pressed={!live} onClick={() => choose(false)}>
+                Practice
+              </button>
+            </div>
             <button
               className="icon"
               aria-label="How to trade"
@@ -352,9 +458,16 @@ function App() {
             >
               <CircleHelp size={19} />
             </button>
-            <button className="wallet" onClick={() => dialog("Demo wallet")}>
+            <button
+              className="wallet"
+              onClick={() => (live ? fund() : dialog("Practice wallet"))}
+            >
               <Wallet size={17} />
-              Demo wallet
+              {!live
+                ? "Practice wallet"
+                : address
+                  ? address.slice(0, 4) + "…" + address.slice(-4)
+                  : "Connect wallet"}
               <ChevronDown size={14} />
             </button>
           </div>
@@ -383,9 +496,10 @@ function App() {
             </div>
             <div className="desk">
               <Instrument
+                net={net}
                 move={move}
                 setMove={setMove}
-                key={m.id}
+                key={m.id + live}
                 m={m}
                 d={d}
                 busy={busy}
@@ -394,8 +508,9 @@ function App() {
               />
               <aside>
                 <Ticket
+                  net={net}
                   move={move}
-                  key={m.id}
+                  key={m.id + live}
                   m={m}
                   d={d}
                   act={act}
@@ -412,9 +527,12 @@ function App() {
                   }}
                   busy={busy}
                   guide={() => dialog("How to trade")}
-                  stellar={stellar}
                 />
-                <Balance d={d} />
+                <Balance
+                  d={d}
+                  live={live}
+                  fund={live && address ? fund : undefined}
+                />
               </aside>
               {book}
             </div>
@@ -444,7 +562,9 @@ function App() {
         <footer>
           <span>
             <i />
-            Local Soroban WASM · Paper trading
+            {live
+              ? chain.data?.notice || "Stellar Testnet · No real funds"
+              : "Practice mode · Made-up prices"}
           </span>
           <button onClick={() => dialog("How to trade")}>
             How TVL perps work <ArrowRight size={14} />
@@ -455,62 +575,83 @@ function App() {
         <Modal title={modal} close={() => dialog("")}>
           {modal === "Choose market" ? (
             <MarketList d={d} go={go} />
-          ) : modal === "Demo wallet" ? (
+          ) : modal === "Your funds" && chain.data ? (
+            chain.data.address === address ? (
+              <Funds
+                live={chain.data}
+                busy={busy}
+                run={run}
+                activate={() => open(address)}
+                disconnect={() => {
+                  dialog("");
+                  void disconnectWallet().then(() => setAddress(""));
+                }}
+              />
+            ) : (
+              <p>Loading your account…</p>
+            )
+          ) : modal === "Practice wallet" ? (
             <>
               <p>
-                Demo USD only. New wallets start with $10,000 equity before P&L,
-                including an Aave short and a Morpho long. This browser holds
-                your local session.
+                Practice money only. New wallets start with $10,000 equity
+                before P&L, including an Aave short and a Morpho long. This
+                browser holds your local session.
               </p>
               <Balance d={d} />
               <button
                 className="outlineBtn mt-4 w-full"
                 onClick={() => dialog("Start fresh?")}
               >
-                New demo wallet
+                New practice wallet
               </button>
             </>
           ) : modal === "Start fresh?" ? (
             <>
               <p>
-                You will lose access to the current demo wallet and its trades
-                in this browser.
+                You will lose access to the current practice wallet and its
+                trades in this browser.
               </p>
               <button className="primary" onClick={reset}>
                 Start fresh
               </button>
             </>
-          ) : modal === "Stellar Testnet" ? (
-            <Testnet m={m} d={d} order={order} />
           ) : (
             <>
               <p>
                 Trade the percentage change in a protocol’s total value locked
                 (TVL) in USD, not its token price. Positions have no expiry.
               </p>
-              <h3>Try Lido</h3>
+              <h3>Start on Testnet</h3>
               <p>
-                Open a $100 long at 1×. Under the chart, move TVL up 5%. Your
-                gain is $5. A short loses $5 on the same move. Close to realize
-                the result.
+                Connect a Stellar wallet, collect free test dollars and deposit.
+                Then each trade is one signature. Your money sits in the
+                contract under your address, and only you can withdraw it.
+              </p>
+              <h3>Example</h3>
+              <p>
+                A $100 long at 1× gains $5 if TVL rises 5%. A short loses $5 on
+                the same move. Practice mode lets you move TVL yourself to see
+                this.
               </p>
               <h3>Margin & risk</h3>
               <p>
                 Exposure = margin × leverage. Long P&L = exposure × (mark ÷
                 entry − 1); shorts reverse the sign. Losses stop at your margin.
-                The local desk liquidates at zero remaining margin. No fees or
-                funding. Wins cap at 1,000× margin.
+                On Testnet a position is liquidated once it has lost 90% of its
+                margin; you keep what is left, less up to 1% for the liquidator.
+                A win stops at the position size, which the pool sets aside when
+                you open. No trading fees or funding.
               </p>
               <h3>Data & chart</h3>
               <p>
-                Simulated candles use fictional prices. Bars below show absolute
-                TVL movement, not volume. Times are UTC. Choose the feed below
-                the chart to fetch DefiLlama snapshots. Market changes are 24h
-                for simulation and since first sample for snapshots.
+                Testnet prices are DefiLlama's TVL, posted to the contract by
+                Tide's feeder. Trading stops if they are over 30 minutes old.
+                Practice candles are made up. Bars below the chart show how much
+                TVL moved, not volume. Times are UTC.
               </p>
               <p>
-                TVL is rounded to $100 ticks. P&L truncates toward zero to
-                cents. No real assets are involved.
+                TVL is rounded to $100 and P&L to cents. No real assets are
+                involved.
               </p>
             </>
           )}

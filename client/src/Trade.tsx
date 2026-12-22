@@ -23,8 +23,22 @@ import {
 } from "./lib";
 import { Delta, Modal, Row, Stat, Token } from "./ui";
 import Chart from "./Chart";
-export type Order = { side: Side; margin: number; leverage: number };
-type Props = { move: string; m: Market; d: Desk; busy: boolean; act: Act };
+/** What the Testnet desk adds to the practice one. */
+export type Net = {
+  connected: boolean;
+  stale: boolean;
+  marksAt: number;
+  contractUrl: string;
+  fund: () => void;
+};
+type Props = {
+  net?: Net;
+  move: string;
+  m: Market;
+  d: Desk;
+  busy: boolean;
+  act: Act;
+};
 const moveBps = (text: string) =>
   /^\d{1,2}(\.\d{0,2})?$/.test(text) ? Math.round(Number(text) * 100) : NaN;
 export function Instrument({
@@ -34,6 +48,7 @@ export function Instrument({
   choose,
   move,
   setMove,
+  net,
 }: Props & { choose: () => void; setMove: (v: string) => void }) {
   const { high, low } = stats(m),
     demo = m.mode === "demo";
@@ -62,77 +77,103 @@ export function Instrument({
           <ChevronDown size={17} />
         </button>
         <Stat name="Mark TVL">{tvl(m.mark)}</Stat>
-        <Stat name={demo ? "24h change" : "Change"}>
+        <Stat name={demo ? "24h change" : net ? "Today (UTC)" : "Change"}>
           <Delta m={m} />
         </Stat>
-        <Stat name={demo ? "24h high" : "High"}>{tvl(high)}</Stat>
-        <Stat name={demo ? "24h low" : "Low"}>{tvl(low)}</Stat>
+        <Stat name={demo ? "24h high" : net ? "30d high" : "High"}>
+          {tvl(high)}
+        </Stat>
+        <Stat name={demo ? "24h low" : net ? "30d low" : "Low"}>
+          {tvl(low)}
+        </Stat>
       </div>
       <Chart m={m} />
-      <div className="simbar">
-        <button className="feed" onClick={() => show(true)}>
-          <SlidersHorizontal size={15} />
-          {demo
-            ? "Simulated feed"
-            : m.mode === "scenario"
-              ? "Saved TVL · Simulation"
-              : "DefiLlama snapshot"}{" "}
-          <ChevronDown size={14} />
-        </button>
-        {m.mode !== "snapshot" ? (
-          <div className="flex items-center gap-2">
-            <span>Move TVL</span>
-            <div className="amountPct">
-              <input
-                aria-label="TVL move percent"
-                inputMode="decimal"
-                value={move}
-                onChange={(e) => setMove(e.target.value)}
-              />
-              %
+      {net ? (
+        <div className="simbar">
+          <span className={net.stale ? "down" : ""}>
+            {net.stale
+              ? "Feed out of date, trading paused · last"
+              : "TVL from DefiLlama · posted"}{" "}
+            {new Date(net.marksAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+          <a
+            className="feed mini"
+            href={net.contractUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            View contract
+          </a>
+        </div>
+      ) : (
+        <div className="simbar">
+          <button className="feed" onClick={() => show(true)}>
+            <SlidersHorizontal size={15} />
+            {demo
+              ? "Simulated feed"
+              : m.mode === "scenario"
+                ? "Saved TVL · Simulation"
+                : "DefiLlama snapshot"}{" "}
+            <ChevronDown size={14} />
+          </button>
+          {m.mode !== "snapshot" ? (
+            <div className="flex items-center gap-2">
+              <span>Move TVL</span>
+              <div className="amountPct">
+                <input
+                  aria-label="TVL move percent"
+                  inputMode="decimal"
+                  value={move}
+                  onChange={(e) => setMove(e.target.value)}
+                />
+                %
+              </div>
+              {[-1, 1].map((s) => (
+                <button
+                  aria-label={s === 1 ? "Raise TVL" : "Lower TVL"}
+                  className={s === 1 ? "positive" : "negative"}
+                  key={s}
+                  disabled={
+                    busy || !Number.isFinite(bps) || bps < 1 || bps > 9000
+                  }
+                  onClick={() => shift(s)}
+                >
+                  {s === 1 ? (
+                    <ArrowUpRight size={16} />
+                  ) : (
+                    <ArrowDownRight size={16} />
+                  )}
+                  {s === 1 ? "Up" : "Down"}
+                </button>
+              ))}
+              {(!Number.isFinite(bps) || bps < 1 || bps > 9000) && (
+                <span className="down">0.01–90%</span>
+              )}
             </div>
-            {[-1, 1].map((s) => (
+          ) : (
+            <div className="flex items-center gap-2">
+              <span>Fetched {new Date(m.asOf).toLocaleString()}</span>
               <button
-                aria-label={s === 1 ? "Raise TVL" : "Lower TVL"}
-                className={s === 1 ? "positive" : "negative"}
-                key={s}
-                disabled={
-                  busy || !Number.isFinite(bps) || bps < 1 || bps > 9000
+                className="outlineBtn"
+                onClick={() =>
+                  act(
+                    "/feed",
+                    { mode: "snapshot", market: m.id },
+                    "Snapshot checked · cached for 60 seconds",
+                  )
                 }
-                onClick={() => shift(s)}
+                disabled={busy}
               >
-                {s === 1 ? (
-                  <ArrowUpRight size={16} />
-                ) : (
-                  <ArrowDownRight size={16} />
-                )}
-                {s === 1 ? "Up" : "Down"}
+                <RefreshCw size={14} />
+                Refresh
               </button>
-            ))}
-            {(!Number.isFinite(bps) || bps < 1 || bps > 9000) && (
-              <span className="down">0.01–90%</span>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span>Fetched {new Date(m.asOf).toLocaleString()}</span>
-            <button
-              className="outlineBtn"
-              onClick={() =>
-                act(
-                  "/feed",
-                  { mode: "snapshot", market: m.id },
-                  "Snapshot checked · cached for 60 seconds",
-                )
-              }
-              disabled={busy}
-            >
-              <RefreshCw size={14} />
-              Refresh
-            </button>
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+        </div>
+      )}
       {settings && (
         <Modal title="TVL source" close={() => show(false)}>
           <p>
@@ -185,11 +226,10 @@ export function Ticket({
   act,
   opened,
   move,
-  stellar,
+  net,
   guide,
 }: Props & {
   opened: () => void;
-  stellar: (o: Order) => void;
   guide: () => void;
 }) {
   const [side, select] = useState<Side>("long"),
@@ -200,22 +240,29 @@ export function Ticket({
       /^\d+(\.\d{0,2})?$/.test(amount) && margin >= 100 && margin <= 1000000;
   const err = !valid
     ? "Enter $1 to $10,000 with up to two decimals."
-    : margin > d.available
-      ? "Not enough available demo funds."
-      : "";
+    : net && !net.connected
+      ? ""
+      : margin > d.available
+        ? net
+          ? "More than your balance on Tide. Deposit to trade."
+          : "Not enough available demo funds."
+        : "";
+  // Without a wallet or enough balance, the main button leads to the missing step.
+  const needsFunds =
+    !!net && (!net.connected || (valid && margin > d.available));
   const long = side === "long",
     size = valid ? margin * lev : 0,
     order = { side, margin, leverage: lev },
-    limit = m.mark * (1 + (long ? -1 : 1) / lev);
+    limit = m.mark * (1 + ((long ? -1 : 1) * (net ? 0.9 : 1)) / lev);
   const max = Math.min(1000000, d.available);
-  const bps = m.mode === "snapshot" ? 500 : moveBps(move);
+  const bps = net || m.mode === "snapshot" ? 500 : moveBps(move);
   function estimate(sign: number) {
     const target = Math.round((m.mark * (10000 + sign * bps)) / 10000);
     if (!valid || target < 1 || target > 536870911) return "—";
     const pnl = Math.trunc(
       ((target - m.mark) * size * (long ? 1 : -1)) / m.mark,
     );
-    return signed(Math.max(-margin, pnl));
+    return signed(Math.max(-margin, net ? Math.min(size, pnl) : pnl));
   }
   return (
     <section className="panel ticket">
@@ -228,7 +275,8 @@ export function Ticket({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!err && !busy)
+          if (needsFunds) net!.fund();
+          else if (!err && !busy)
             act(
               "/orders",
               { ...order, market: m.id },
@@ -319,31 +367,41 @@ export function Ticket({
         </div>
         <button
           type="submit"
-          disabled={!!err || busy}
-          className={"primary " + side}
+          disabled={busy || (!needsFunds && (!!err || !!net?.stale))}
+          className={"primary " + (needsFunds ? "" : side)}
         >
-          {long ? <ArrowUpRight size={20} /> : <ArrowDownRight size={20} />}Open{" "}
-          {side} · {m.id}
+          {needsFunds ? (
+            net!.connected ? (
+              "Deposit to trade"
+            ) : (
+              "Connect wallet"
+            )
+          ) : busy && net ? (
+            "Confirm in your wallet…"
+          ) : (
+            <>
+              {long ? <ArrowUpRight size={20} /> : <ArrowDownRight size={20} />}
+              Open {side} · {m.id}
+            </>
+          )}
         </button>
         <div className="paper">
           <FlaskConical size={14} />
-          Paper trade · No real funds
+          {net ? "Stellar Testnet · No real funds" : "Practice · No real funds"}
         </div>
-        {import.meta.env.VITE_CONTRACT_ID && (
-          <button
-            type="button"
-            className="outlineBtn w-full mt-3"
-            disabled={!valid}
-            onClick={() => stellar(order)}
-          >
-            Separate Testnet order
-          </button>
-        )}
       </form>
     </section>
   );
 }
-export function Balance({ d }: { d: Desk }) {
+export function Balance({
+  d,
+  live = false,
+  fund,
+}: {
+  d: Desk;
+  live?: boolean;
+  fund?: () => void;
+}) {
   const { equity, margin, realized, unrealized } = account(d);
   return (
     <section className="panel">
@@ -352,7 +410,7 @@ export function Balance({ d }: { d: Desk }) {
           <Wallet size={16} />
           Account
         </h2>
-        <span className="tag">Demo USD</span>
+        <span className="tag">{live ? "Test dollars" : "Practice USD"}</span>
       </div>
       <div className="account">
         <Row name="Equity">{usd(equity)}</Row>
@@ -364,6 +422,11 @@ export function Balance({ d }: { d: Desk }) {
         <Row name="Realized P&L">
           <span className={color(realized)}>{signed(realized)}</span>
         </Row>
+        {fund && (
+          <button className="outlineBtn mt-4 w-full" onClick={fund}>
+            Deposit or withdraw
+          </button>
+        )}
       </div>
     </section>
   );

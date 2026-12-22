@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/compile.mjs",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "bash scripts/deploy.sh",
+    "test:soroban": "cd soroban && cargo test"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.5.0",

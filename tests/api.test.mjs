@@ -11,7 +11,12 @@ const base = "http://127.0.0.1:43119/api";
 let server;
 async function start() {
   server = spawn(process.execPath, ["--import", "tsx", "server/src/index.ts"], {
-    env: { ...process.env, PORT: "43119", DB_PATH: join(dir, "test.sqlite") },
+    env: {
+      ...process.env,
+      PORT: "43119",
+      KEEPER: "off",
+      DB_PATH: join(dir, "test.sqlite"),
+    },
     stdio: "inherit",
   });
   for (let i = 0; i < 80; i++) {
@@ -60,7 +65,7 @@ test("Lido $100 long +5%, conflict protection, close and restart persistence", a
   const token = await session();
   const a = await api("/orders", token, order, 201);
   assert.equal(a.available, 940000);
-  assert.equal(a.positions[0].entry, 1235000);
+  assert.equal(a.positions[0].entry, 141000000);
   await api("/orders", token, order, 409);
   const b = await api("/move", token, {
     market: "lido",

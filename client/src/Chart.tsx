@@ -6,9 +6,9 @@ import {
   Minimize2,
 } from "lucide-react";
 import { color, percent, tvl, type Candle, type Market } from "./lib";
-function group(bars: Candle[], days: number) {
-  const data = bars.slice(-days * 24),
-    step = days === 1 ? 1 : days === 7 ? 2 : 8,
+function group(bars: Candle[], days: number, daily: boolean) {
+  const data = bars.slice(daily ? -days : -days * 24),
+    step = daily ? (days === 365 ? 4 : 1) : days === 1 ? 1 : days === 7 ? 2 : 8,
     items: Candle[] = [];
   for (let i = 0; i < data.length; i += step) {
     const block = data.slice(i, i + step);
@@ -22,7 +22,8 @@ function group(bars: Candle[], days: number) {
   return items;
 }
 export default function Chart({ m }: { m: Market }) {
-  const [days, range] = useState(7),
+  const live = m.mode === "live";
+  const [days, range] = useState(live ? 90 : 7),
     [line, style] = useState(false),
     [big, expand] = useState(false),
     [hover, inspect] = useState<number | null>(null);
@@ -42,8 +43,8 @@ export default function Chart({ m }: { m: Market }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const demo = m.mode === "demo",
-    data = demo ? group(m.bars, days) : m.bars.slice(-90),
+  const demo = m.mode === "demo" || live,
+    data = demo ? group(m.bars, days, live) : m.bars.slice(-90),
     n = data.length,
     idx = hover === null ? n - 1 : Math.min(n - 1, hover),
     selected = data[idx];
@@ -87,7 +88,7 @@ export default function Chart({ m }: { m: Market }) {
         <h2>TVL chart</h2>
         <div className="flex items-center gap-1">
           {demo &&
-            [1, 7, 30].map((d) => (
+            (live ? [30, 90, 365] : [1, 7, 30]).map((d) => (
               <button
                 key={d}
                 aria-pressed={days === d}
@@ -96,7 +97,7 @@ export default function Chart({ m }: { m: Market }) {
                   range(d);
                 }}
               >
-                {d}D
+                {d === 365 ? "1Y" : d + "D"}
               </button>
             ))}
           <i />
@@ -131,7 +132,17 @@ export default function Chart({ m }: { m: Market }) {
         ) : (
           <span>
             {m.id.toUpperCase()} ·{" "}
-            {demo ? (days === 1 ? "1H" : days === 7 ? "2H" : "8H") : "Samples"}
+            {live
+              ? days === 365
+                ? "4D"
+                : "1D"
+              : demo
+                ? days === 1
+                  ? "1H"
+                  : days === 7
+                    ? "2H"
+                    : "8H"
+                : "Samples"}
           </span>
         )}
         {(["o", "h", "l", "c"] as const).map((k) => (

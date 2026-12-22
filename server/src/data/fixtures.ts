@@ -3,11 +3,11 @@ import { symbols } from "./model.js";
 import { randomUUID } from "node:crypto";
 // Fictional hourly candles. One mark tick = $100 TVL. Never splice into API history.
 const fixtures = [
-  ["Lido", 1235000, 3.84],
-  ["Aave", 184200000, -1.26],
-  ["Morpho", 63800000, 2.17],
-  ["Uniswap", 49100000, -2.49],
-  ["Ethena", 80200000, 1.63],
+  ["Lido", 141000000, 3.84],
+  ["Aave", 135000000, -1.26],
+  ["Morpho", 86600000, 2.17],
+  ["Uniswap", 25700000, -2.49],
+  ["Ethena", 53000000, 1.63],
 ] as const;
 export function simulated(id: SymbolId, now = Date.now()): Market {
   const index = symbols.indexOf(id),
@@ -62,7 +62,7 @@ export function makeWallet(): Wallet {
         side: "short",
         margin: 30000,
         leverage: 2,
-        entry: 188000000,
+        entry: 137800000,
         opened: now - 70000000,
         mode: "demo",
       },
@@ -72,7 +72,7 @@ export function makeWallet(): Wallet {
         side: "long",
         margin: 20000,
         leverage: 1,
-        entry: 64700000,
+        entry: 87800000,
         opened: now - 31000000,
         mode: "demo",
       },

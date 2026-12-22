@@ -1,36 +1,32 @@
-# Tide on Stellar Testnet
+# Contracts
 
-**Not deployed by this build.** This paper contract is not audited. No assets, deposits or token transfers. Anyone can choose their own inputs, so its P&L is not evidence of financial performance. Never use a Mainnet identity.
-
-## Build and test locally
-
-From the project root after `npm run install:all`:
+Rust, `soroban-sdk` 30. Needs `rustup target add wasm32v1-none` and the Stellar CLI (`brew install stellar-cli`).
 
 ```sh
-npm run contract
-npm test
+npm run test:contract     # from the project root
+npm run deploy            # a fresh Testnet deployment with an empty history
 ```
 
-`contracts/tide.wat` targets Soroban directly. `scripts/compile.mjs` uses WABT and `@stellar/stellar-sdk` 17.5.0, appends `contractenvmetav0` (protocol 23, pre-release 0) and `contractspecv0`, loads the module and checks exports with `contract.Spec.fromWasm`. The result is `contracts/tide.wasm`. No Rust or Solidity toolchain is required. Tests exercise the actual module with mock host auth/storage, not the Stellar host validator.
+The deploy script creates the `tide-admin` key in the system keychain and the feeder key in `server/.env` (git-ignored) if they don't exist. It then deploys both contracts, puts $2,000,000 of test money in the pool, and writes `deployment.json` and `contracts/spec.json`. Restart `npm run dev` afterwards. **Deploying again starts over:** balances stay in the old contract.
 
-## Optional deployment (your own environment)
+## Exchange functions
 
-Install the Stellar CLI following the [Stellar developer instructions](https://developers.stellar.org/). Use only a new, disposable **Testnet** identity. Funding via Friendbot is available through the CLI or [Stellar Lab](https://lab.stellar.org/) ([faucet walkthrough](https://developers.stellar.org/docs/tools/lab/account)). For macOS/Linux from the project root:
+| Who | Functions |
+| --- | --- |
+| Trader (signs) | `deposit`, `withdraw`, `open`, `close` |
+| Anyone | `liquidate`, `fund`, `state`, `account` |
+| Feeder | `set_marks` |
+| Admin | `defund` (unreserved pool money only), `set_paused`, `set_feeder`, `propose_admin`; the new admin then calls `accept_admin` |
+
+There is no upgrade function. Pausing stops deposits and new positions, never closing or withdrawing.
+
+## Storage rent
+
+Testnet rent is high (about 65 test XLM per KB per week on 22 Dec 2026), so calls never extend storage. Entries unused for about a week are archived and restored by the next call that needs them, which pays for it. If the contract code itself is archived, that call costs hundreds of test XLM. To prevent it, extend all four entries every two weeks (17,280 ledgers is about a day). On 22 Dec 2026 they were extended to about 5 Jan 2027.
 
 ```sh
-npm run contract
-stellar keys generate tide-demo --network testnet --fund --secure-store
-STELLAR_IDENTITY=tide-demo npm run deploy -w contracts
+stellar contract extend --network testnet --source-account tide-admin --id <contract> --durability persistent --ledgers-to-extend 241920
+stellar contract extend --network testnet --source-account tide-admin --wasm-hash <hash> --durability persistent --ledgers-to-extend 241920
 ```
 
-The last line invokes `stellar contract deploy --network testnet --source-account tide-demo --wasm tide.wasm` inside `contracts/`. `STELLAR_IDENTITY` is the alias only. If you already created a funded Testnet identity, skip generation and substitute its alias. For systems without secure-store support, configure a local test-only CLI identity according to [Stellar's deployment guide](https://developers.stellar.org/docs/build/smart-contracts/getting-started/deploy-to-testnet). Never paste a wallet secret into this application.
-
-Set `VITE_CONTRACT_ID` in `client/.env` to the contract ID returned by deployment, then restart `npm run dev`. No public ID or secret is assumed. The client uses `Networks.TESTNET` and `https://soroban-testnet.stellar.org` via Stellar JS SDK. Use a separately funded Testnet account in Freighter. Select **Separate Testnet order** in the ticket, connect, inspect the amount and sign. After a confirmed open, dismiss the dialog and adjust the desk's TVL. Open **Stellar Testnet** in the header, check the position, and sign a close. The network receipt and P&L are shown after confirmation; if pending, recheck before retrying. Extension calls use the [Freighter signing API](https://docs.freighter.app/extension-freighter-api/signing). The SDK adapter has a deprecated-package notice; migrate before relying on it long term.
-
-## ABI
-
-- `quote(entry:u32,margin:u32,flags:u32,exit:u32) -> i32`: deterministic cents P&L, used locally. `open(owner:Address,entry:u32,margin:u32,flags:u32) -> u64`: require owner auth, refuse duplicates, persist a packed paper position. `position(owner:Address) -> u64`: zero if absent. `close(owner:Address,exit:u32) -> i32`: require auth, compute, remove and return signed cents. No account balance or continuous liquidation process on Testnet.
-- Packed u64, least significant first: 29 bits entry (1–536870911 ticks of $100), 20 bits margin (100–1000000 cents), then 7 bits flags. Flags = `16 * marketIndex + (short ? 8 : 0) + leverage`. Market order: Lido, Aave, Morpho, Uniswap, Ethena. Leverage 1–5. The SDK decodes the u64 payload, not the internal Val tag.
-- One position per address across all markets. The contract does not enforce a price source or synchronize with local SQLite. Do not switch the desk feed while testing a position. Expired ledger entries, network resets and restoration are not handled by this prototype.
-
-References: [guest ABI](https://github.com/stellar/rs-soroban-env/blob/main/docs/GUEST_INTERFACE.md), [WASM metadata](https://developers.stellar.org/docs/tools/sdks/build-your-own), [transaction lifecycle](https://developers.stellar.org/docs/build/guides/transactions/invoke-contract-tx-sdk).
+Run both for the exchange and for tUSD. `stellar contract info hash --network testnet --id <contract>` prints the hash.

@@ -7,22 +7,22 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
+    "@fontsource-variable/jetbrains-mono": "^5",
+    "@fontsource-variable/manrope": "^5",
     "@stellar/stellar-sdk": "17.5.0",
-    "@stellar/freighter-api": "6.0.2",
+    "@tanstack/react-query": "^5",
+    "lucide-react": "latest",
     "react": "^19",
     "react-dom": "^19",
-    "react-router-dom": "^7",
-    "@tanstack/react-query": "^5",
-    "@fontsource-variable/manrope": "^5",
-    "@fontsource-variable/jetbrains-mono": "^5",
-    "lucide-react": "latest"
+    "react-router-dom": "^7"
   },
   "devDependencies": {
-    "vite": "^7",
-    "@vitejs/plugin-react": "^5",
-    "tailwindcss": "^4",
     "@tailwindcss/vite": "^4",
     "@types/react": "^19",
-    "@types/react-dom": "^19"
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "tailwindcss": "^4",
+    "vite": "^7"
   }
 }

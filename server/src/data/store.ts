@@ -11,7 +11,7 @@ export class Problem extends Error {
     super(message);
   }
 }
-const db = new DatabaseSync(process.env.DB_PATH || "tide.sqlite");
+export const db = new DatabaseSync(process.env.DB_PATH || "tide.sqlite");
 db.exec(
   `PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS wallets(key TEXT PRIMARY KEY, data TEXT NOT NULL)`,
 );

@@ -1,4 +1,4 @@
-import type { Market, Desk } from "../../server/src/data/model";
+import type { Market, Desk, SymbolId } from "../../server/src/data/model";
 export type {
   Market,
   Desk,
@@ -6,7 +6,15 @@ export type {
   Side,
   SymbolId,
   Position,
+  Fill,
 } from "../../server/src/data/model";
+export const symbols: SymbolId[] = [
+  "lido",
+  "aave",
+  "morpho",
+  "uniswap",
+  "ethena",
+];
 export const usd = (n: number) =>
   "$" +
   (n / 100).toLocaleString("en-US", {
@@ -24,9 +32,16 @@ export const tvl = (n: number, d = 2) =>
 export const percent = (n: number) => (n > 0 ? "+" : "") + n.toFixed(2) + "%";
 export const color = (n: number) => (n < 0 ? "down" : n > 0 ? "up" : "");
 export function stats(m: Market) {
-  const bars = m.mode === "demo" ? m.bars.slice(-24) : m.bars;
+  const bars =
+    m.mode === "demo"
+      ? m.bars.slice(-24)
+      : m.mode === "live"
+        ? m.bars.slice(-30)
+        : m.bars;
+  // Live: change since the day began (UTC). Highs and lows cover the last 30 days.
+  const from = m.mode === "live" ? bars.at(-1)!.o : bars[0].o;
   return {
-    delta: (m.mark / bars[0].o - 1) * 100,
+    delta: (m.mark / from - 1) * 100,
     high: Math.max(...bars.map((b) => b.h)),
     low: Math.min(...bars.map((b) => b.l)),
   };
@@ -59,12 +74,13 @@ async function request<T>(
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(12000),
   });
-  if (response.status === 401) localStorage.removeItem(storage);
+  if (response.status === 401 && token) localStorage.removeItem(storage);
   const json = await response.json();
   if (!response.ok)
     throw Error(json.error?.message || "Unable to reach the desk.");
   return json;
 }
+export const getJson = <T>(path: string) => request<T>(path);
 export async function load() {
   let token = localStorage.getItem(storage);
   if (!token) {
