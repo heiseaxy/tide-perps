@@ -36,37 +36,34 @@ type Props = {
   busy: boolean;
   act: Act;
 };
-export function Instrument({
-  m,
-  d,
-  choose,
-  net,
-}: Pick<Props, "m" | "d" | "net"> & { choose: () => void }) {
+/** The market's name and level, set large over the desert. */
+export function Horizon({ m, choose }: { m: Market; choose: () => void }) {
   const { high, low } = stats(m);
   return (
+    <div className="summary">
+      <button
+        className="instrumentName"
+        onClick={choose}
+        aria-label="Choose market"
+      >
+        <Token id={m.id} size={46} />
+        <strong className="display">{m.name} TVL</strong>
+        <ChevronDown size={22} />
+      </button>
+      <Stat name="Mark">{tvl(m.mark)}</Stat>
+      <Stat name="Today (UTC)">
+        <Delta m={m} />
+      </Stat>
+      <Stat name="30d high">{tvl(high)}</Stat>
+      <Stat name="30d low">{tvl(low)}</Stat>
+    </div>
+  );
+}
+export function Instrument({ m, d, net }: Pick<Props, "m" | "d" | "net">) {
+  return (
     <section className="panel instrument">
-      <div className="summary">
-        <button
-          className="instrumentName"
-          onClick={choose}
-          aria-label="Choose market"
-        >
-          <Token id={m.id} size={41} />
-          <span>
-            <strong>{m.name} TVL</strong>
-            <small>{m.id}-PERP</small>
-          </span>
-          <ChevronDown size={17} />
-        </button>
-        <Stat name="Mark TVL">{tvl(m.mark)}</Stat>
-        <Stat name="Today (UTC)">
-          <Delta m={m} />
-        </Stat>
-        <Stat name="30d high">{tvl(high)}</Stat>
-        <Stat name="30d low">{tvl(low)}</Stat>
-      </div>
       <Chart m={m} positions={d.positions.filter((p) => p.market === m.id)} />
-      <div className="simbar">
+      <div className="feedbar">
         <span className={net.stale ? "down" : ""}>
           {net.stale
             ? "Feed out of date, trading paused · last"
@@ -76,12 +73,7 @@ export function Instrument({
             minute: "2-digit",
           })}
         </span>
-        <a
-          className="feed mini"
-          href={net.contractUrl}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <a href={net.contractUrl} target="_blank" rel="noreferrer">
           View contract
         </a>
       </div>

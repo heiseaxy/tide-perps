@@ -21,19 +21,25 @@ const launch = () => chromium.launch({ channel: "chrome", headless: true });
 const row = (p) => p.locator("tbody tr").first();
 
 test(
-  "visitor: real TVL, a chart, a way to connect, no practice mode",
+  "visitor: home page, real TVL, a chart, a way to connect",
   { skip: !!process.env.TESTNET },
   async () => {
     const browser = await launch();
     try {
       const p = await page(browser);
       await p.goto(root);
+      await p.getByRole("heading", { name: "Trade the tide" }).waitFor();
+      await p.locator(".water svg").waitFor();
+      assert.equal(await p.locator(".readout a").count(), 5);
+      await p
+        .locator(".hero")
+        .getByRole("link", { name: "Open the desk" })
+        .click();
       await p
         .locator(".ticket")
         .getByRole("button", { name: "Connect wallet" })
         .waitFor();
       await p.locator(".plot svg").waitFor();
-      assert.equal(await p.getByText(/practice/i).count(), 0);
       assert.equal(await p.locator(".level").count(), 0);
       await p.getByRole("link", { name: "Markets" }).click();
       await p.locator(".marketList button").nth(3).click();
@@ -112,7 +118,7 @@ test(
         }),
       );
       p.setDefaultTimeout(45000);
-      await p.goto(root);
+      await p.goto(root + "#/trade");
       await p
         .locator(".ticket")
         .getByRole("button", { name: "Connect wallet" })

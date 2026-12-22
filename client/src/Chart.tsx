@@ -74,14 +74,14 @@ export default function Chart({
         id: p.id + "e",
         v: p.entry,
         text: `Entry · ${name}`,
-        tone: "#2754ed",
+        tone: "#f3edd8",
         opened: p.opened,
       },
       {
         id: p.id + "l",
         v: liquidation(p.entry, long, p.leverage),
         text: `Liquidation · ${name}`,
-        tone: "#c2410c",
+        tone: "#fd8a46",
         opened: 0,
       },
     ];
@@ -226,8 +226,8 @@ export default function Chart({
           >
             <defs>
               <linearGradient id="area" x1="0" x2="0" y1="0" y2="1">
-                <stop stopColor="#3261fb" stopOpacity=".17" />
-                <stop offset="1" stopColor="#3261fb" stopOpacity="0" />
+                <stop stopColor="#3f9c94" stopOpacity=".65" />
+                <stop offset="1" stopColor="#3f9c94" stopOpacity="0" />
               </linearGradient>
             </defs>
             {Array.from({ length: 6 }, (_, i) => {
@@ -239,7 +239,7 @@ export default function Chart({
                     y1={y(val)}
                     x2={right}
                     y2={y(val)}
-                    stroke="#ebedf2"
+                    stroke="#f3edd814"
                   />
                   {Math.abs(y(val) - dy) > 16 && (
                     <text x={right + 9} y={y(val) + 4}>
@@ -256,7 +256,7 @@ export default function Chart({
                   x2={x(i)}
                   y1={top}
                   y2={h - 28}
-                  stroke="#f0f2f6"
+                  stroke="#f3edd80d"
                 />
                 <text
                   x={x(i)}
@@ -278,13 +278,13 @@ export default function Chart({
                 <polyline
                   points={data.map((b, i) => `${x(i)},${y(b.c)}`).join(" ")}
                   fill="none"
-                  stroke="#2754ed"
+                  stroke="#5fd0bf"
                   strokeWidth="2"
                 />
               </>
             )}
             {data.map((b, i) => {
-              const fill = b.c >= b.o ? "#08a578" : "#f04f66",
+              const fill = b.c >= b.o ? "#5fd0bf" : "#ff6252",
                 bw = Math.max(1, Math.min(18, dx * 0.7)),
                 bar = (diff(b) / largest) * 38 + 1;
               return (
@@ -323,10 +323,10 @@ export default function Chart({
             <g
               fill={
                 line
-                  ? "#2754ed"
+                  ? "#5fd0bf"
                   : data[n - 1].c >= data[n - 1].o
-                    ? "#00875f"
-                    : "#d33751"
+                    ? "#5fd0bf"
+                    : "#ff6252"
               }
             >
               <line
@@ -336,10 +336,10 @@ export default function Chart({
                 y2={dy}
                 stroke={
                   line
-                    ? "#2754ed"
+                    ? "#5fd0bf"
                     : data[n - 1].c >= data[n - 1].o
-                      ? "#08a578"
-                      : "#f04f66"
+                      ? "#5fd0bf"
+                      : "#ff6252"
                 }
                 strokeDasharray="4 4"
               />
@@ -348,7 +348,7 @@ export default function Chart({
                 x={right + 38}
                 y={dy + 4}
                 textAnchor="middle"
-                style={{ fill: "white", fontWeight: 700 }}
+                style={{ fill: "#0b0a09", fontWeight: 800 }}
               >
                 {format(m.mark)}
               </text>
@@ -375,7 +375,7 @@ export default function Chart({
                       cy={l.at}
                       r="4.5"
                       fill={l.tone}
-                      stroke="white"
+                      stroke="#0b0a09"
                       strokeWidth="1.5"
                     />
                   )}
@@ -389,7 +389,7 @@ export default function Chart({
                   <text
                     x={left + 6}
                     y={labels[i] + 4}
-                    style={{ fill: "white", fontWeight: 600 }}
+                    style={{ fill: "#0b0a09", fontWeight: 700 }}
                   >
                     {text}
                   </text>
@@ -403,15 +403,15 @@ export default function Chart({
                   x2={x(idx)}
                   y1={top}
                   y2={h - 22}
-                  stroke="#57647a"
+                  stroke="#aca899"
                   strokeDasharray="3 3"
                 />
                 <circle
                   cx={x(idx)}
                   cy={y(selected.c)}
                   r="4"
-                  fill="#202e49"
-                  stroke="white"
+                  fill="#f3edd8"
+                  stroke="#0b0a09"
                 />
               </g>
             )}

@@ -48,7 +48,8 @@ import {
   type Market,
 } from "./lib";
 import { Delta, Modal, Token, Spark, Row, Stat } from "./ui";
-import { Instrument, Ticket, Balance, type Net } from "./Trade";
+import { Horizon, Instrument, Ticket, Balance, type Net } from "./Trade";
+import { Home } from "./Home";
 import "./styles.css";
 const client = new QueryClient();
 function MarketList({ d, go }: { d: Desk; go: (m: Market) => void }) {
@@ -87,6 +88,12 @@ function MarketList({ d, go }: { d: Desk; go: (m: Market) => void }) {
     </div>
   );
 }
+const Brand = () => (
+  <Link to="/" className="logo display">
+    <img width="38" alt="" src="./tide.svg" />
+    Tide
+  </Link>
+);
 function Book({
   d,
   act,
@@ -266,6 +273,35 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
+  if (path === "/")
+    return (
+      <>
+        <header className="site">
+          <div className="wrap mast">
+            <Brand />
+            <nav>
+              <NavLink to="/markets">Markets</NavLink>
+              <NavLink to="/portfolio">Portfolio</NavLink>
+            </nav>
+            <div className="actions">
+              <Link className="wallet" to="/trade">
+                Open the desk
+              </Link>
+            </div>
+          </div>
+        </header>
+        <main>
+          <Home d={d} marksAt={chain.data?.marksAt} />
+        </main>
+        <footer className="wrap">
+          <span>
+            <i />
+            Stellar Testnet · No real funds
+          </span>
+          <span>TVL from DefiLlama</span>
+        </footer>
+      </>
+    );
   if (!d || !chain.data)
     return (
       <div className="empty h-screen">
@@ -359,12 +395,9 @@ function App() {
   const book = <Book d={d} act={act} busy={busy} history={history} tab={tab} />;
   return (
     <>
-      <header>
+      <header className="site">
         <div className="wrap mast">
-          <Link to="/trade" className="logo">
-            <img width="37" alt="" src="./tide.svg" />
-            Tide
-          </Link>
+          <Brand />
           <nav>
             <NavLink className={trade ? "active" : ""} to={"/trade/" + m.id}>
               <ChartNoAxesCombined />
@@ -398,35 +431,31 @@ function App() {
           </div>
         </div>
       </header>
+      <div className="backdrop" aria-hidden="true" />
       <main className="wrap">
         {trade ? (
           <>
-            <div className="ticker">
-              {d.markets.map((item) => (
-                <button
-                  key={item.id}
-                  aria-pressed={item.id === m.id}
-                  onClick={() => go(item)}
-                >
-                  <Token id={item.id} size={26} />
-                  <span>
-                    {item.name}
-                    <small>
-                      {tvl(item.mark)} <Delta m={item} />
-                    </small>
-                  </span>
-                  <Spark m={item} />
-                </button>
-              ))}
-            </div>
+            <Horizon m={m} choose={() => dialog("Choose market")} />
             <div className="desk">
-              <Instrument
-                net={net}
-                key={m.id}
-                m={m}
-                d={d}
-                choose={() => dialog("Choose market")}
-              />
+              <div className="ticker panel" aria-label="Markets">
+                {d.markets.map((item) => (
+                  <button
+                    key={item.id}
+                    aria-pressed={item.id === m.id}
+                    onClick={() => go(item)}
+                  >
+                    <Token id={item.id} size={26} />
+                    <span>
+                      {item.name}
+                      <small>
+                        {tvl(item.mark)} <Delta m={item} />
+                      </small>
+                    </span>
+                    <Spark m={item} />
+                  </button>
+                ))}
+              </div>
+              <Instrument net={net} key={m.id} m={m} d={d} />
               <aside>
                 <Ticket
                   net={net}
@@ -454,13 +483,15 @@ function App() {
             </div>
           </>
         ) : markets ? (
-          <section className="panel page">
-            <h1>TVL markets</h1>
-            <MarketList d={d} go={go} />
-          </section>
+          <div className="page">
+            <h1 className="display">Markets</h1>
+            <section className="panel list">
+              <MarketList d={d} go={go} />
+            </section>
+          </div>
         ) : (
           <div className="page">
-            <h1>Portfolio</h1>
+            <h1 className="display">Portfolio</h1>
             <div className="portfolio panel">
               <Stat name="Equity">{usd(equity)}</Stat>
               <Stat name="Available">{usd(d.available)}</Stat>

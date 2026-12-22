@@ -53,7 +53,6 @@ function save(
       opened: Number(c.opened) * 1000,
       closed: time,
       reason: c.liquidated ? "Liquidated" : "Closed",
-      mode: "live",
       tx,
     };
     db.prepare("INSERT OR IGNORE INTO chain_fill VALUES(?,?,?,?,?)").run(

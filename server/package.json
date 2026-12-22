@@ -5,15 +5,13 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
-    "seed": "tsx src/data/seed.ts"
+    "start": "node dist/index.js"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
     "cors": "^2.8.5",
     "dotenv": "^17",
-    "express": "^5",
-    "zod": "^4"
+    "express": "^5"
   },
   "devDependencies": {
     "@types/cors": "^2",

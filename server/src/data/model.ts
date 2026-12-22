@@ -11,8 +11,6 @@ export type Candle = {
 export type Market = {
   id: SymbolId;
   name: string;
-  mode: "demo" | "snapshot" | "scenario" | "live";
-  asOf: number;
   mark: number;
   bars: Candle[];
 };
@@ -24,7 +22,6 @@ export type Position = {
   leverage: number;
   entry: number;
   opened: number;
-  mode: Market["mode"];
 };
 export type Fill = Position & {
   exit: number;
@@ -34,13 +31,9 @@ export type Fill = Position & {
   /** Testnet transaction hash */
   tx?: string;
 };
-export type Wallet = {
+export type Desk = {
   available: number;
   markets: Market[];
-  positions: Position[];
-  history: Fill[];
-  revision: number;
-};
-export type Desk = Omit<Wallet, "positions"> & {
   positions: (Position & { pnl: number })[];
+  history: Fill[];
 };

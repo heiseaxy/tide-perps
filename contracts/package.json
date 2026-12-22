@@ -3,12 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/compile.mjs",
     "deploy": "bash scripts/deploy.sh",
     "test:soroban": "cd soroban && cargo test"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "17.5.0",
-    "wabt": "1.0.39"
+    "@stellar/stellar-sdk": "17.5.0"
   }
 }

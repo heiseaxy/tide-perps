@@ -49,7 +49,14 @@ export function Token({ id, size = 28 }: { id: SymbolId; size?: number }) {
     ),
     ethena: (
       <>
-        <circle cx="20" cy="20" r="20" fill="#191b23" />
+        <circle
+          cx="20"
+          cy="20"
+          r="19"
+          fill="#191b23"
+          stroke="#928f82"
+          strokeWidth="1.5"
+        />
         <path
           d="M10 10H29L19 20L29 30H10Z"
           stroke="white"

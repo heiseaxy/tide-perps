@@ -191,7 +191,7 @@ export async function loadLive(address: string): Promise<Live> {
       last.h = Math.max(last.o, mark, ...today);
       last.l = Math.min(last.o, mark, ...today);
     } else bars.push({ time: at, o: mark, h: mark, l: mark, c: mark });
-    return { id, name: NAMES[i], mode: "live", asOf: at, mark, bars };
+    return { id, name: NAMES[i], mark, bars };
   });
   const positions = ((account?.positions ?? []) as RawPosition[]).map((p) => ({
     id: String(p.id),
@@ -201,7 +201,6 @@ export async function loadLive(address: string): Promise<Live> {
     leverage: p.leverage,
     entry: Number(p.entry),
     opened: Number(p.opened) * 1000,
-    mode: "live" as const,
     pnl: profit(p, marks[p.market]),
   }));
   const age = Date.now() / 1000 - Number(state.marks_at);
@@ -225,7 +224,6 @@ export async function loadLive(address: string): Promise<Live> {
       markets,
       positions,
       history: past?.fills ?? [],
-      revision: 0,
     },
   };
 }

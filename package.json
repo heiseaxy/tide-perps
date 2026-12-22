@@ -12,16 +12,14 @@
   ],
   "scripts": {
     "install:all": "npm install --workspaces --include-workspace-root",
-    "contract": "npm run build -w contracts",
-    "predev": "npm run contract",
     "dev": "concurrently -k -n api,desk \"npm run dev -w server\" \"npm run dev -w client\"",
-    "seed": "npm run seed -w server",
-    "build": "npm run contract && npm run build -w server && npm run build -w client",
-    "test": "npm run contract && node --import tsx --test tests/*.test.mjs",
+    "build": "npm run build -w server && npm run build -w client",
+    "test": "node --import tsx --test tests/*.test.mjs",
     "test:ui": "node --test tests/browser.mjs",
     "test:testnet": "TESTNET=1 node --test tests/browser.mjs",
     "test:contract": "npm run test:soroban -w contracts",
-    "deploy": "npm run deploy -w contracts"
+    "deploy": "npm run deploy -w contracts",
+    "art": "node brand/render.mjs"
   },
   "devDependencies": {
     "@types/node": "^24",

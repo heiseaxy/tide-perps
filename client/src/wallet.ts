@@ -1,7 +1,7 @@
 import {
   Networks,
   StellarWalletsKit,
-  SwkAppLightTheme,
+  SwkAppDarkTheme,
 } from "@creit.tech/stellar-wallets-kit";
 import { VarialModule } from "@creit.tech/stellar-wallets-kit/modules/varial";
 import { MetaMaskModule } from "@creit.tech/stellar-wallets-kit/modules/metamask";
@@ -19,8 +19,15 @@ StellarWalletsKit.init({
     new HanaModule(),
   ],
   theme: {
-    ...SwkAppLightTheme,
-    primary: "#2754ed",
+    ...SwkAppDarkTheme,
+    background: "#12100e",
+    "background-secondary": "#1d1916",
+    foreground: "#f3edd8",
+    "foreground-strong": "#f3edd8",
+    "foreground-secondary": "#aca899",
+    border: "#53514a",
+    primary: "#fd8a46",
+    "primary-foreground": "#160a04",
     "border-radius": "0",
     "font-family": '"Manrope Variable", sans-serif',
   },

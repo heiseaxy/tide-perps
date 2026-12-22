@@ -9,6 +9,7 @@
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@fontsource-variable/jetbrains-mono": "^5",
+    "@fontsource-variable/league-gothic": "^5.3.1",
     "@fontsource-variable/manrope": "^5",
     "@stellar/stellar-sdk": "17.5.0",
     "@tanstack/react-query": "^5",
