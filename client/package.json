@@ -1,0 +1,28 @@
+{
+  "name": "@tide/client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0",
+    "@stellar/freighter-api": "6.0.2",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-router-dom": "^7",
+    "@tanstack/react-query": "^5",
+    "@fontsource-variable/manrope": "^5",
+    "@fontsource-variable/jetbrains-mono": "^5",
+    "lucide-react": "latest"
+  },
+  "devDependencies": {
+    "vite": "^7",
+    "@vitejs/plugin-react": "^5",
+    "tailwindcss": "^4",
+    "@tailwindcss/vite": "^4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@tide/contracts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/compile.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0",
+    "wabt": "1.0.39"
+  }
+}

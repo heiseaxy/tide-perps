@@ -1,0 +1,33 @@
+{
+  "name": "tide-perps",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "workspaces": [
+    "contracts",
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "install:all": "npm install --workspaces --include-workspace-root",
+    "contract": "npm run build -w contracts",
+    "predev": "npm run contract",
+    "dev": "concurrently -k -n api,desk \"npm run dev -w server\" \"npm run dev -w client\"",
+    "seed": "npm run seed -w server",
+    "build": "npm run contract && npm run build -w server && npm run build -w client",
+    "test": "npm run contract && node --import tsx --test tests/*.test.mjs",
+    "test:ui": "node --test --test-force-exit tests/ui.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "concurrently": "^9.2.1",
+    "jsdom": "^27.0.0",
+    "prettier": "^3.6.0",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "semver": "7.8.6"
+  }
+}
