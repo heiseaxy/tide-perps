@@ -77,7 +77,10 @@ export function Funds({ live, busy, run, activate, disconnect, admin }: Props) {
             e.preventDefault();
             if (error || busy) return;
             run(
-              () => (out ? withdraw : deposit)(address, amountCents),
+              async () => {
+                await (out ? withdraw : deposit)(address, amountCents);
+                set("");
+              },
               `${usd(amountCents)} ${out ? "withdrawn to your wallet" : "deposited"}`,
             );
           }}
@@ -112,7 +115,7 @@ export function Funds({ live, busy, run, activate, disconnect, admin }: Props) {
               Max
             </button>
           </div>
-          {error && (
+          {amount && error && (
             <p role="alert" className="down text-xs mt-2">
               {error}
             </p>

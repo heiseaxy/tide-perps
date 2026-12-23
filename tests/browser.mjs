@@ -186,6 +186,7 @@ test(
         await p.locator("dialog").textContent(),
         /Available on Tide\$0\.00/,
       );
+      assert.equal(await p.locator("dialog [role=alert]").count(), 0);
       assert.deepEqual(p.problems, []);
     } catch (e) {
       await p?.screenshot({ path: (shots || ".") + "/failure.png" });
