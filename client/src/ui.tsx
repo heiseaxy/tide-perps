@@ -1,8 +1,10 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { color, percent, stats, type Market, type SymbolId } from "./lib";
-export function Token({ id, size = 28 }: { id: SymbolId; size?: number }) {
-  const shapes = {
+import { color, percent, stats, type Market } from "./lib";
+/** Tide's own drawing if there is one, else DefiLlama's icon, else a letter. */
+export function Token({ id, size = 28 }: { id: string; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  const shapes: Record<string, ReactNode> = {
     lido: (
       <>
         <circle cx="20" cy="20" r="20" fill="#13a8f5" />
@@ -64,6 +66,18 @@ export function Token({ id, size = 28 }: { id: SymbolId; size?: number }) {
       </>
     ),
   };
+  if (!shapes[id] && !broken)
+    return (
+      <img
+        src={"https://icons.llamao.fi/icons/protocols/" + id}
+        width={size}
+        height={size}
+        alt=""
+        className="shrink-0"
+        style={{ borderRadius: "50%" }}
+        onError={() => setBroken(true)}
+      />
+    );
   return (
     <svg
       width={size}
@@ -72,7 +86,14 @@ export function Token({ id, size = 28 }: { id: SymbolId; size?: number }) {
       aria-hidden="true"
       className="shrink-0"
     >
-      {shapes[id]}
+      {shapes[id] ?? (
+        <>
+          <circle cx="20" cy="20" r="20" fill="#fd8a46" />
+          <text x="20" y="27" textAnchor="middle" fontSize="20" fill="#070707">
+            {id[0].toUpperCase()}
+          </text>
+        </>
+      )}
     </svg>
   );
 }

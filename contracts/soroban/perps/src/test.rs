@@ -7,6 +7,7 @@ use soroban_sdk::{
 use tide_tusd::{Token, TokenClient as Usd};
 
 const D: i128 = 10_000_000; // one dollar
+const SLUGS: [&str; 5] = ["lido", "aave", "morpho", "uniswap", "ethena"];
 const MARKS: [u64; 5] = [140_000_000, 134_000_000, 86_000_000, 25_000_000, 53_000_000];
 
 struct Desk<'a> {
@@ -28,19 +29,32 @@ fn desk<'a>() -> Desk<'a> {
     let tide = TideClient::new(&env, &id);
     usd.mint(&admin, &(100_000 * D));
     tide.fund(&admin, &(100_000 * D));
+    for (i, slug) in SLUGS.iter().enumerate() {
+        assert_eq!(tide.add_market(&String::from_str(&env, slug)), i as u32);
+    }
     tide.set_marks(&Vec::from_array(&env, MARKS));
     usd.faucet(&user);
     tide.deposit(&user, &(1_000 * D));
     Desk { env, tide, usd, admin, user }
 }
 impl Desk<'_> {
+    fn slug(&self, s: &str) -> String {
+        String::from_str(&self.env, s)
+    }
+    fn marks(&self) -> Vec<u64> {
+        let mut out = Vec::new(&self.env);
+        for m in self.tide.state().markets.iter() {
+            out.push_back(m.mark);
+        }
+        out
+    }
     fn wait(&self, s: u64) {
         self.env.ledger().with_mut(|l| l.timestamp += s);
     }
     /// Move Lido by `bps` in allowed steps.
     fn lido(&self, target: u64) {
         loop {
-            let mut m = self.tide.state().marks;
+            let mut m = self.marks();
             let now = m.get(0).unwrap();
             if now == target {
                 return;
@@ -157,9 +171,72 @@ fn feed_limits() {
     d.wait(MIN_GAP);
     assert_eq!(d.tide.try_set_marks(&m(MARKS[0] / 100 * 111)), Err(Ok(Error::BadMarks.into())));
     assert_eq!(d.tide.try_set_marks(&m(MARKS[0] / 100 * 89)), Err(Ok(Error::BadMarks.into())));
-    assert_eq!(d.tide.try_set_marks(&m(0)), Err(Ok(Error::BadMarks.into())));
+    assert_eq!(d.tide.try_set_marks(&m(MAX_MARK + 1)), Err(Ok(Error::BadMarks.into())));
     assert_eq!(d.tide.try_set_marks(&vec![&d.env, 1u64]), Err(Ok(Error::BadMarks.into())));
     d.tide.set_marks(&m(MARKS[0] / 100 * 110));
+}
+
+#[test]
+fn admin_lists_new_markets() {
+    let d = desk();
+    let held = d.tide.open(&d.user, &0, &true, &(100 * D), &1, &u64::MAX);
+    assert_eq!(d.tide.add_market(&d.slug("sky-lending")), 5);
+    let go = || d.tide.try_open(&d.user, &5, &true, &(100 * D), &1, &u64::MAX);
+    assert_eq!(go(), Err(Ok(Error::StaleMark.into()))); // no mark yet
+    d.wait(MIN_GAP);
+    assert_eq!(
+        d.tide.try_set_marks(&Vec::from_array(&d.env, MARKS)),
+        Err(Ok(Error::BadMarks.into()))
+    );
+    let mut m = d.marks();
+    m.set(5, 43_000_000);
+    d.tide.set_marks(&m);
+    let p = d.tide.open(&d.user, &5, &true, &(100 * D), &1, &u64::MAX);
+    assert_eq!((p.market, p.entry), (5, 43_000_000));
+    d.tide.close(&d.user, &p.id, &0);
+    assert_eq!(d.tide.close(&d.user, &held.id, &0), 0);
+    d.solvent(&[&d.user]);
+
+    for bad in ["", "Lido", "a b", "a/b", "a?b", "é", &"a".repeat(49)] {
+        assert_eq!(d.tide.try_add_market(&d.slug(bad)), Err(Ok(Error::BadSlug.into())));
+    }
+    assert_eq!(d.tide.try_add_market(&d.slug("lido")), Err(Ok(Error::AlreadyListed.into())));
+    for i in 6..MAX_MARKETS {
+        d.tide.add_market(&d.slug(&std::format!("p-{i}")));
+    }
+    assert_eq!(d.tide.try_add_market(&d.slug("more")), Err(Ok(Error::TooManyMarkets.into())));
+}
+
+#[test]
+fn one_dead_feed_leaves_the_others_trading() {
+    let d = desk();
+    let stuck = d.tide.open(&d.user, &0, &true, &(100 * D), &1, &u64::MAX);
+    let fine = d.tide.open(&d.user, &1, &true, &(100 * D), &1, &u64::MAX);
+    let mut m = d.marks();
+    m.set(0, 0); // no reading for Lido
+    d.wait(MAX_AGE + 1);
+    d.tide.set_marks(&m);
+    assert_eq!(d.marks().get(0), Some(MARKS[0]));
+    assert_eq!(d.tide.try_close(&d.user, &stuck.id, &0), Err(Ok(Error::StaleMark.into())));
+    d.tide.close(&d.user, &fine.id, &0);
+    d.wait(FEED_DEAD);
+    d.tide.set_marks(&m);
+    d.tide.close(&d.user, &stuck.id, &0);
+    d.solvent(&[&d.user]);
+}
+
+#[test]
+fn halting_a_market_blocks_only_new_positions_there() {
+    let d = desk();
+    let p = d.tide.open(&d.user, &0, &true, &(100 * D), &1, &u64::MAX);
+    d.tide.set_halted(&0, &true);
+    let go = |i| d.tide.try_open(&d.user, &i, &true, &(100 * D), &1, &u64::MAX);
+    assert_eq!(go(0), Err(Ok(Error::Halted.into())));
+    assert!(go(1).is_ok());
+    d.tide.close(&d.user, &p.id, &0);
+    d.tide.set_halted(&0, &false);
+    assert!(go(0).is_ok());
+    assert_eq!(d.tide.try_set_halted(&5, &true), Err(Ok(Error::BadMarket.into())));
 }
 
 #[test]
@@ -229,6 +306,10 @@ fn one_trader_cannot_act_for_another() {
     assert!(d.tide.try_set_paused(&true).is_err());
     sign("set_feeder", (&thief,).into_val(&d.env));
     assert!(d.tide.try_set_feeder(&thief).is_err());
+    sign("add_market", (d.slug("pendle"),).into_val(&d.env));
+    assert!(d.tide.try_add_market(&d.slug("pendle")).is_err());
+    sign("set_halted", (0u32, true).into_val(&d.env));
+    assert!(d.tide.try_set_halted(&0, &true).is_err());
     sign("propose_admin", (&thief,).into_val(&d.env));
     assert!(d.tide.try_propose_admin(&thief).is_err());
     d.wait(MIN_GAP);
@@ -296,10 +377,10 @@ fn books_always_balance() {
                 let _ = d.tide.try_withdraw(u, &((1 + rnd(20_000)) as i128 * CENT));
             }
             _ => {
-                let mut m = d.tide.state().marks;
+                let mut m = d.marks();
                 for i in 0..5 {
                     let v = m.get(i).unwrap();
-                    m.set(i, v - v / 11 + rnd(v / 11 * 2));
+                    m.set(i, if rnd(8) == 0 { 0 } else { v - v / 11 + rnd(v / 11 * 2) });
                 }
                 d.wait(MIN_GAP);
                 d.tide.set_marks(&m);

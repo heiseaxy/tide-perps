@@ -4,10 +4,10 @@ Rust, `soroban-sdk` 30. Needs `rustup target add wasm32v1-none` and the Stellar 
 
 ```sh
 npm run test:contract     # from the project root
-npm run deploy            # a fresh Testnet deployment with an empty history
+npm run deploy            # a fresh Testnet exchange with an empty history
 ```
 
-The deploy script creates the `tide-admin` key in the system keychain and the feeder key in `server/.env` (git-ignored) if they don't exist. It then deploys both contracts, puts $2,000,000 of test money in the pool, and writes `deployment.json` and `contracts/spec.json`. Restart `npm run dev` afterwards. **Deploying again starts over:** balances stay in the old contract.
+The deploy script creates the `tide-admin` key in the system keychain and the feeder key in `server/.env` (git-ignored) if they don't exist. It then deploys the exchange (and tUSD, if `deployment.json` names none), lists the first markets, puts $2,000,000 of test money in the pool, and writes `deployment.json` and `contracts/spec.json`. Restart `npm run dev` afterwards. **Deploying again starts over:** balances stay in the old contract.
 
 ## Exchange functions
 
@@ -16,7 +16,7 @@ The deploy script creates the `tide-admin` key in the system keychain and the fe
 | Trader (signs) | `deposit`, `withdraw`, `open`, `close` |
 | Anyone | `liquidate`, `fund`, `state`, `account` |
 | Feeder | `set_marks` |
-| Admin | `defund` (unreserved pool money only), `set_paused`, `set_feeder`, `propose_admin`; the new admin then calls `accept_admin` |
+| Admin | `add_market` (a DefiLlama slug), `set_halted` (one market), `defund` (unreserved pool money only), `set_paused`, `set_feeder`, `propose_admin`; the new admin then calls `accept_admin` |
 
 There is no upgrade function. Pausing stops deposits and new positions, never closing or withdrawing.
 

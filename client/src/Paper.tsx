@@ -168,9 +168,15 @@ const sections: [string, ReactNode][] = [
       </ol>
       <p>
         <b>Contract.</b> One Soroban contract, written in Rust, holds every
-        trader's balance and positions, the pool, and one mark per market. It
-        has no upgrade function: the rules a trader enters under cannot be
-        changed.
+        trader's balance and positions, the pool, and each market's mark and the
+        time it was posted. It has no upgrade function: the rules a trader
+        enters under cannot be changed.
+      </p>
+      <p>
+        <b>Markets.</b> The admin lists a protocol by its DefiLlama name, up to
+        50 in all. A listed market can be halted, which stops new positions in
+        it, but never removed or renamed, so an open position always keeps its
+        market.
       </p>
       <p>
         <b>Token.</b> Margin is Tide Test Dollar (tUSD), a SEP-41 token [3] with
@@ -262,15 +268,20 @@ const sections: [string, ReactNode][] = [
     <>
       <p>
         The keeper reads every market every 5 minutes. It posts when any has
-        changed, and at least every 12 minutes. If one market cannot be read
-        after four tries, none is posted, so an old value is never presented as
-        new. Two sets of checks stand between a bad reading and a trader.
+        changed, and at least every 12 minutes. A market that cannot be read
+        after four tries is left out of the post: its mark keeps its old time,
+        so an old value is never presented as new, and the other markets carry
+        on. Two sets of checks stand between a bad reading and a trader.
       </p>
       <Table
         head={["Check", "Rule", "Enforced by"]}
         rows={[
           ["Plausible value", "$1M to $1T", "Keeper"],
-          ["Jump above about 10%", "Seen in two readings", "Keeper"],
+          [
+            "First value, or a jump above about 10%",
+            "Seen in two readings",
+            "Keeper",
+          ],
           ["Largest step", "10% per update", "Contract"],
           ["Shortest gap", "4 minutes", "Contract"],
           ["Oldest usable mark", "30 minutes", "Contract"],
@@ -284,9 +295,9 @@ const sections: [string, ReactNode][] = [
         survives the first update after it opens.
       </p>
       <p>
-        If the feed stops for 30 minutes, opening, closing and liquidation stop
-        with it. After 24 hours, traders may close at the last posted mark.
-        Withdrawing a free balance works at all times.
+        If a market's feed stops for 30 minutes, opening, closing and
+        liquidation stop in that market. After 24 hours, traders may close at
+        the last posted mark. Withdrawing a free balance works at all times.
       </p>
     </>,
   ],
@@ -334,7 +345,7 @@ const sections: [string, ReactNode][] = [
           ["Feeder", "Post marks within Table 2", "Move any money directly"],
           [
             "Admin",
-            "Pause new trades, replace the feeder, take unreserved pool money",
+            "List and halt markets, pause new trades, replace the feeder, take unreserved pool money",
             "Touch balances or margin, block withdrawals, change the code",
           ],
           ["Anyone", "Liquidate, add to the pool, read all state", "—"],
@@ -348,7 +359,7 @@ const sections: [string, ReactNode][] = [
         Admin control moves only when the new holder accepts it.
       </p>
       <p>
-        Twelve contract tests cover the trading rules, permissions and feed
+        Fifteen contract tests cover the trading rules, permissions and feed
         limits. One runs 600 random actions and checks after each that the
         contract's token holdings match its books. The complete journey, from
         wallet connection to withdrawal, has been run on Testnet, as has a
@@ -359,11 +370,6 @@ const sections: [string, ReactNode][] = [
   [
     "Limits and next steps",
     <>
-      <p>
-        <b>More markets.</b> Tide is meant for any protocol with a reliable TVL.
-        This contract's market list is fixed, so adding protocols takes a new
-        deployment.
-      </p>
       <p>
         <b>Trading ahead of the feed.</b> DefiLlama is public, so a trader can
         see a new value minutes before it is posted and open at the old mark. On
@@ -407,6 +413,7 @@ const sections: [string, ReactNode][] = [
         head={["Parameter", "Value"]}
         rows={[
           ["First markets", "Lido, Aave, Morpho, Uniswap, Ethena"],
+          ["Most markets", "50"],
           ["Margin per position", "$1 to $10,000"],
           ["Leverage", "1× to 5×, whole numbers"],
           ["Open positions per account", "10"],

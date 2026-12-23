@@ -7,7 +7,8 @@ const short = (a: string) => a.slice(0, 6) + "…" + a.slice(-6);
 export function Admin({ live, busy, run }: Panel) {
   const { address, pool, free, paused } = live;
   const [amount, set] = useState(""),
-    [to, setTo] = useState("");
+    [to, setTo] = useState(""),
+    [protocol, setProtocol] = useState("");
   if (live.pendingAdmin === address)
     return (
       <>
@@ -75,6 +76,53 @@ export function Admin({ live, busy, run }: Panel) {
           Take from pool
         </button>
       </div>
+      <h3 className="mt-4 mb-3">Markets</h3>
+      <div className="amount">
+        <input
+          aria-label="Protocol to add"
+          placeholder="DefiLlama link or name, e.g. pendle"
+          className="text-xs"
+          autoComplete="off"
+          value={protocol}
+          onChange={(e) => setProtocol(e.target.value)}
+        />
+      </div>
+      <button
+        className="outlineBtn w-full mt-3"
+        disabled={busy || !protocol.trim()}
+        onClick={() =>
+          run(
+            () => admin.addMarket(address, protocol),
+            (slug) => `${slug} added. It opens in about 10 minutes`,
+            () => setProtocol(""),
+          )
+        }
+      >
+        Add market
+      </button>
+      {live.waiting.map((slug) => (
+        <Row key={slug} name={slug}>
+          Waiting for its first TVL
+        </Row>
+      ))}
+      {live.desk.markets.map((m) => (
+        <Row key={m.id} name={m.name}>
+          <button
+            className="mini"
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => admin.halt(address, m.index, !m.halted),
+                m.halted
+                  ? `${m.name} reopened`
+                  : `New ${m.name} positions halted`,
+              )
+            }
+          >
+            {m.halted ? "Reopen" : "Halt"}
+          </button>
+        </Row>
+      ))}
       <button
         className="outlineBtn w-full mt-4"
         disabled={busy}

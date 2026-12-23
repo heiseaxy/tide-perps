@@ -4,7 +4,9 @@
 //! - Traders deposit a dollar token into their own balance. Only they can withdraw it.
 //! - A pool is the other side of every trade. It sets aside each position's largest
 //!   possible win when it opens, so a winner can always be paid.
+//! - The admin lists markets by their DefiLlama slug. A market can be halted, never removed.
 //! - TVL comes only from the feeder. Old marks are refused and each update is limited.
+//!   Every market has its own mark and time, so one dead feed does not stop the others.
 //! - There is no upgrade function, and the admin cannot touch traders' balances or margin.
 //!
 //! Calls never extend storage lifetimes, because Testnet rent is high and traders would pay it.
@@ -13,11 +15,12 @@
 //! Money has 7 decimals and moves in whole cents. A mark is TVL in units of $100.
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, Address, Env, Vec,
+    token::TokenClient, Address, Env, String, Vec,
 };
 
 const CENT: i128 = 100_000;
-pub const MARKETS: u32 = 5; // Lido, Aave, Morpho, Uniswap, Ethena
+pub const MAX_MARKETS: u32 = 50; // every trade loads the whole list
+const MAX_SLUG: usize = 48;
 const MIN_MARGIN: i128 = 100 * CENT;
 const MAX_MARGIN: i128 = 1_000_000 * CENT;
 const MAX_LEVERAGE: u32 = 5;
@@ -51,6 +54,10 @@ pub enum Error {
     BadMarks = 12,
     TooSoon = 13,
     NoPendingAdmin = 14,
+    Halted = 15,
+    BadSlug = 16,
+    AlreadyListed = 17,
+    TooManyMarkets = 18,
 }
 
 #[contracttype]
@@ -72,6 +79,19 @@ pub struct Account {
     pub positions: Vec<Position>,
 }
 
+/// A market's number is its place in the list, so the list only grows.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Market {
+    /// The protocol's name in DefiLlama's addresses, e.g. "lido".
+    pub slug: String,
+    /// 0 until the first update.
+    pub mark: u64,
+    pub at: u64,
+    /// No new positions; closing and liquidation keep working.
+    pub halted: bool,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
@@ -84,8 +104,7 @@ pub struct State {
     pub pool: i128,
     pub reserved: i128,
     pub next_id: u32,
-    pub marks: Vec<u64>,
-    pub marks_at: u64,
+    pub markets: Vec<Market>,
 }
 
 #[contracttype]
@@ -135,6 +154,12 @@ pub struct Closed {
     pub bounty: i128,
 }
 #[contractevent]
+pub struct MarketAdded {
+    pub market: u32,
+    pub slug: String,
+}
+/// One mark per market; 0 where there was no reading.
+#[contractevent]
 pub struct MarksSet {
     pub marks: Vec<u64>,
 }
@@ -162,8 +187,14 @@ fn fail(env: &Env, ok: bool, e: Error) {
 fn whole_cents(env: &Env, n: i128) {
     fail(env, n > 0 && n % CENT == 0, Error::BadAmount);
 }
-fn age(env: &Env, s: &State) -> u64 {
-    env.ledger().timestamp().saturating_sub(s.marks_at)
+fn market(env: &Env, s: &State, i: u32) -> Market {
+    match s.markets.get(i) {
+        Some(m) => m,
+        None => panic_with_error!(env, Error::BadMarket),
+    }
+}
+fn age(env: &Env, m: &Market) -> u64 {
+    env.ledger().timestamp().saturating_sub(m.at)
 }
 fn size(p: &Position) -> i128 {
     p.margin * p.leverage as i128
@@ -182,15 +213,14 @@ fn find(env: &Env, a: &Account, id: u32) -> u32 {
     }
 }
 /// Remove a position and settle it with the pool. Returns what is left of the margin plus P&L.
-fn settle(s: &mut State, a: &mut Account, index: u32) -> (Position, u64, i128, i128) {
+fn settle(s: &mut State, a: &mut Account, index: u32, mark: u64) -> (Position, i128, i128) {
     let p = a.positions.get(index).unwrap();
     a.positions.remove(index);
-    let mark = s.marks.get(p.market).unwrap();
     let pnl = profit(&p, mark);
     s.pool -= pnl;
     s.reserved -= size(&p);
     let left = p.margin + pnl;
-    (p, mark, pnl, left)
+    (p, pnl, left)
 }
 
 #[contract]
@@ -210,8 +240,7 @@ impl Tide {
                 pool: 0,
                 reserved: 0,
                 next_id: 1,
-                marks: Vec::new(&env),
-                marks_at: 0,
+                markets: Vec::new(&env),
             },
         );
     }
@@ -259,11 +288,12 @@ impl Tide {
         whole_cents(&env, margin);
         fail(&env, (MIN_MARGIN..=MAX_MARGIN).contains(&margin), Error::BadAmount);
         fail(&env, (1..=MAX_LEVERAGE).contains(&leverage), Error::BadLeverage);
-        fail(&env, market < MARKETS, Error::BadMarket);
         let mut s = load(&env);
         fail(&env, !s.paused, Error::Paused);
-        fail(&env, !s.marks.is_empty() && age(&env, &s) <= MAX_AGE, Error::StaleMark);
-        let entry = s.marks.get(market).unwrap();
+        let m = self::market(&env, &s, market);
+        fail(&env, !m.halted, Error::Halted);
+        fail(&env, m.mark > 0 && age(&env, &m) <= MAX_AGE, Error::StaleMark);
+        let entry = m.mark;
         fail(&env, if long { entry <= limit } else { entry >= limit }, Error::PriceMoved);
         let mut a = account(&env, &user);
         fail(&env, a.positions.len() < MAX_POSITIONS, Error::TooManyPositions);
@@ -292,11 +322,12 @@ impl Tide {
     pub fn close(env: Env, user: Address, id: u32, limit: u64) -> i128 {
         user.require_auth();
         let mut s = load(&env);
-        let old = age(&env, &s);
-        fail(&env, old <= MAX_AGE || old > FEED_DEAD, Error::StaleMark);
         let mut a = account(&env, &user);
         let index = find(&env, &a, id);
-        let (p, exit, pnl, left) = settle(&mut s, &mut a, index);
+        let m = market(&env, &s, a.positions.get(index).unwrap().market);
+        let (old, exit) = (age(&env, &m), m.mark);
+        fail(&env, old <= MAX_AGE || old > FEED_DEAD, Error::StaleMark);
+        let (p, pnl, left) = settle(&mut s, &mut a, index, exit);
         fail(&env, if p.long { exit >= limit } else { exit <= limit }, Error::PriceMoved);
         a.balance += left;
         save(&env, &s);
@@ -309,10 +340,12 @@ impl Tide {
     pub fn liquidate(env: Env, keeper: Address, user: Address, id: u32) -> i128 {
         keeper.require_auth();
         let mut s = load(&env);
-        fail(&env, age(&env, &s) <= MAX_AGE, Error::StaleMark);
         let mut a = account(&env, &user);
         let index = find(&env, &a, id);
-        let (p, exit, pnl, left) = settle(&mut s, &mut a, index);
+        let m = market(&env, &s, a.positions.get(index).unwrap().market);
+        let exit = m.mark;
+        fail(&env, age(&env, &m) <= MAX_AGE, Error::StaleMark);
+        let (p, pnl, left) = settle(&mut s, &mut a, index, exit);
         fail(&env, -pnl * 100 >= p.margin * LIQUIDATE_PCT, Error::NotLiquidatable);
         let bounty = left.min(p.margin / 100 / CENT * CENT);
         a.balance += left - bounty;
@@ -331,21 +364,26 @@ impl Tide {
 
     // ---- feed ----
 
+    /// One mark per market, in order. 0 means no reading: that market keeps its mark and ages.
     pub fn set_marks(env: Env, marks: Vec<u64>) {
         let mut s = load(&env);
         s.feeder.require_auth();
-        fail(&env, marks.len() == MARKETS, Error::BadMarks);
-        let first = s.marks.is_empty();
-        fail(&env, first || age(&env, &s) >= MIN_GAP, Error::TooSoon);
+        fail(&env, marks.len() == s.markets.len(), Error::BadMarks);
         for (i, new) in marks.iter().enumerate() {
-            fail(&env, new > 0 && new <= MAX_MARK, Error::BadMarks);
-            if !first {
-                let old = s.marks.get(i as u32).unwrap();
-                fail(&env, new.abs_diff(old) * 10_000 <= old * MAX_STEP_BPS, Error::BadMarks);
+            if new == 0 {
+                continue;
             }
+            let mut m = s.markets.get(i as u32).unwrap();
+            fail(&env, new <= MAX_MARK, Error::BadMarks);
+            if m.mark > 0 {
+                fail(&env, age(&env, &m) >= MIN_GAP, Error::TooSoon);
+                let step = new.abs_diff(m.mark) * 10_000;
+                fail(&env, step <= m.mark * MAX_STEP_BPS, Error::BadMarks);
+            }
+            m.mark = new;
+            m.at = env.ledger().timestamp();
+            s.markets.set(i as u32, m);
         }
-        s.marks = marks.clone();
-        s.marks_at = env.ledger().timestamp();
         save(&env, &s);
         MarksSet { marks }.publish(&env);
     }
@@ -375,6 +413,35 @@ impl Tide {
             &s.admin,
             &amount,
         );
+    }
+
+    /// List a protocol by its DefiLlama slug. It trades once the feeder posts its first mark.
+    pub fn add_market(env: Env, slug: String) -> u32 {
+        let mut s = load(&env);
+        s.admin.require_auth();
+        let n = slug.len() as usize;
+        fail(&env, (1..=MAX_SLUG).contains(&n), Error::BadSlug);
+        let mut text = [0u8; MAX_SLUG];
+        slug.copy_into_slice(&mut text[..n]);
+        let plain = |c: &u8| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.');
+        fail(&env, text[..n].iter().all(plain), Error::BadSlug);
+        fail(&env, s.markets.iter().all(|m| m.slug != slug), Error::AlreadyListed);
+        let market = s.markets.len();
+        fail(&env, market < MAX_MARKETS, Error::TooManyMarkets);
+        s.markets.push_back(Market { slug: slug.clone(), mark: 0, at: 0, halted: false });
+        save(&env, &s);
+        MarketAdded { market, slug }.publish(&env);
+        market
+    }
+
+    /// Stops new positions in one market. Closing and liquidation keep working.
+    pub fn set_halted(env: Env, market: u32, halted: bool) {
+        let mut s = load(&env);
+        s.admin.require_auth();
+        let mut m = self::market(&env, &s, market);
+        m.halted = halted;
+        s.markets.set(market, m);
+        save(&env, &s);
     }
 
     /// Stops new deposits and new positions. Closing and withdrawing keep working.

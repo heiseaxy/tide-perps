@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fills, marks, sync } from "./chain/index.js";
-import { history } from "./chain/history.js";
+import { protocols } from "./chain/history.js";
 import { startKeeper } from "./chain/keeper.js";
 const app = express().disable("x-powered-by");
 app.use("/api", (_, res, next) => {
@@ -10,7 +10,7 @@ app.use("/api", (_, res, next) => {
   next();
 });
 app.get("/api/charts", (_, res) => {
-  res.json({ daily: history(), marks: marks(Date.now() - 2 * 86400000) });
+  res.json({ protocols: protocols(), marks: marks(Date.now() - 2 * 86400000) });
 });
 app.get("/api/history/:user", async (req, res) => {
   const { user } = req.params;

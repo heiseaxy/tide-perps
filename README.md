@@ -13,13 +13,13 @@ npm run dev        # http://127.0.0.1:5173
 
 To host it, run `npm run build && npm start`: one process serves the site, the API and the keeper. It needs `FEEDER_SECRET`, `HOST=0.0.0.0`, `PORT`, and a disk that survives restarts for `DB_PATH`. Run only one copy.
 
-`npm run dev` starts the site, a small server, and the keeper that posts TVL to the contract. **Trading needs the keeper running:** if no TVL is posted for 30 minutes, the contract stops trades until the next post. Withdrawals always work.
+`npm run dev` starts the site, a small server, and the keeper that posts TVL to the contract. **Trading needs the keeper running:** if a market gets no TVL for 30 minutes, the contract stops its trades until the next post. Withdrawals always work.
 
 ## Using it
 
 Connect a wallet, activate the account (free test XLM), collect $10,000 test dollars, deposit, trade. Each action is one signature. Wallets offered: Varial (the new name of Freighter), MetaMask, xBull, Albedo, Hana. The chart marks each open position's entry and liquidation TVL.
 
-The contract's admin sees **Admin controls** in the wallet menu: pool money, pause, and handing the role to another wallet, which must accept it.
+The contract's admin sees **Admin controls** in the wallet menu. **To add a market, paste its DefiLlama link or name there**; it opens once the keeper has read its TVL twice, in about 10 minutes. The same screen halts a market, moves pool money, pauses trading and hands the role to another wallet, which must accept it.
 
 ## How it fits together
 

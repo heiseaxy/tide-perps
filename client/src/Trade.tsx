@@ -47,7 +47,7 @@ export function Horizon({ m, choose }: { m: Market; choose: () => void }) {
   );
 }
 export function Instrument({ m, live }: { m: Market; live: Live }) {
-  const off = live.stale || live.paused;
+  const off = m.stale || m.halted || live.paused;
   return (
     <section className="panel instrument">
       <Chart
@@ -58,10 +58,12 @@ export function Instrument({ m, live }: { m: Market; live: Live }) {
         <span className={off ? "down" : ""}>
           {live.paused
             ? "Trading paused · last TVL"
-            : live.stale
+            : m.stale
               ? "Feed out of date, trading paused · last"
-              : "TVL from DefiLlama · posted"}{" "}
-          {clock(live.marksAt)}
+              : m.halted
+                ? "New positions halted · last TVL"
+                : "TVL from DefiLlama · posted"}{" "}
+          {clock(m.at)}
         </span>
         <a href={contractUrl} target="_blank" rel="noreferrer">
           View contract
@@ -208,7 +210,8 @@ export function Ticket({
         <button
           type="submit"
           disabled={
-            busy || (!needsFunds && (!!err || live.stale || live.paused))
+            busy ||
+            (!needsFunds && (!!err || m.stale || m.halted || live.paused))
           }
           className={"primary " + (needsFunds ? "" : side)}
         >

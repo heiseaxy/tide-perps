@@ -1,5 +1,3 @@
-export const symbols = ["lido", "aave", "morpho", "uniswap", "ethena"] as const;
-export type SymbolId = (typeof symbols)[number];
 export type Side = "long" | "short";
 export type Candle = {
   time: number;
@@ -9,14 +7,21 @@ export type Candle = {
   c: number;
 };
 export type Market = {
-  id: SymbolId;
+  /** DefiLlama's slug. */
+  id: string;
+  /** Its number in the contract. */
+  index: number;
   name: string;
   mark: number;
+  /** When the mark was posted (ms). */
+  at: number;
+  stale: boolean;
+  halted: boolean;
   bars: Candle[];
 };
 export type Position = {
   id: string;
-  market: SymbolId;
+  market: string;
   side: Side;
   margin: number;
   leverage: number;
@@ -36,7 +41,13 @@ export type Desk = {
   positions: Position[];
   history: Fill[];
 };
-/** A position as the contract returns it. */
+/** A market and a position as the contract returns them. */
+export type ChainMarket = {
+  slug: string;
+  mark: bigint;
+  at: bigint;
+  halted: boolean;
+};
 export type ChainPosition = {
   id: number;
   market: number;

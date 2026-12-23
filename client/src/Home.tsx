@@ -49,19 +49,21 @@ function Water({ d }: { d: Desk }) {
     ro.observe(box.current!);
     return () => ro.disconnect();
   }, []);
-  const byDay = new Map<number, number[]>();
-  for (const m of d.markets)
-    for (const b of m.bars) {
-      const day = Math.floor(b.time / 86400000);
-      byDay.set(day, [...(byDay.get(day) ?? []), b.c]);
-    }
-  const days = [...byDay]
-    .filter(([, v]) => v.length === d.markets.length)
-    .sort((a, b) => a[0] - b[0])
-    .map(([day, v]) => ({
-      time: day * 86400000,
-      v: v.reduce((a, b) => a + b, 0),
-    }));
+  // Each day adds up every protocol's latest value; before its launch a protocol holds nothing.
+  const latest = new Map<string, number>(),
+    byDay = new Map<number, number>();
+  const all = d.markets
+    .filter((m) => m.bars.length > 1)
+    .flatMap((m) => m.bars.map((b) => ({ id: m.id, ...b })))
+    .sort((a, b) => a.time - b.time);
+  for (const b of all) {
+    latest.set(b.id, b.c);
+    byDay.set(
+      Math.floor(b.time / 86400000),
+      [...latest.values()].reduce((x, y) => x + y, 0),
+    );
+  }
+  const days = [...byDay].map(([day, v]) => ({ time: day * 86400000, v }));
   if (days.length < 30) return null;
   const h = w < 600 ? 300 : 420,
     top = 70,
@@ -228,7 +230,7 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
           <h2 className="display">Every protocol has a tide</h2>
           <p>These are the first markets. More protocols are on the way.</p>
           <div>
-            {d.markets.map((m) => (
+            {d.markets.slice(0, 8).map((m) => (
               <Link key={m.id} to={"/trade/" + m.id}>
                 <Token id={m.id} size={34} />
                 <strong className="display">{m.name}</strong>

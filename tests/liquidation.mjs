@@ -1,5 +1,5 @@
 // Proves the keeper on Testnet: a throwaway copy of the contract, a made-up TVL source that jumps
-// 25%, and a 5x short that must be liquidated. Takes about 9 minutes, because the contract
+// 25%, a 5x short that must be liquidated, and a market added while it runs. Takes about 9 minutes, because the contract
 // spaces out updates. Run: node tests/liquidation.mjs   (needs the tide-admin key)
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -43,6 +43,7 @@ const tide = cli(
   .at(-1);
 const money = String(2000 * 1e7);
 call(real.token, "mint", "--to", real.admin, "--amount", money);
+call(tide, "add_market", "--slug", "lido");
 call(tide, "fund", "--from", real.admin, "--amount", String(1000 * 1e7));
 call(tide, "deposit", "--user", real.admin, "--amount", String(1000 * 1e7));
 console.log("test copy", tide);
@@ -83,7 +84,7 @@ const keeper = spawn(
 let ok = false;
 try {
   const state = () => JSON.parse(call(tide, "state"));
-  while (!state().marks.length) await delay(5000);
+  while (state().markets[0].mark === 0) await delay(5000);
   console.log(
     "opened",
     call(
@@ -101,6 +102,7 @@ try {
       "0",
     ),
   );
+  call(tide, "add_market", "--slug", "aave");
   level = 1.25;
   const began = Date.now();
   while (Date.now() - began < 14 * 60_000) {
@@ -116,7 +118,10 @@ try {
       a,
       fills[0],
     );
-    ok = fills[0]?.reason === "Liquidated" && fills[0].pnl === -10000;
+    ok =
+      fills[0]?.reason === "Liquidated" &&
+      fills[0].pnl === -10000 &&
+      state().markets[1].mark > 0;
     break;
   }
 } finally {

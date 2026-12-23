@@ -1,6 +1,5 @@
 import { scValToNative } from "@stellar/stellar-sdk";
 import { db } from "../data/store.js";
-import { symbols } from "../data/model.js";
 import { deployment, server } from "./contract.js";
 // A copy of the contract's events, so trade history outlives the network's one-week window.
 const id = deployment.tide;
@@ -43,7 +42,7 @@ function save(
     );
     const fill = {
       id: String(c.id),
-      market: symbols[c.market],
+      market: c.market,
       side: c.long ? "long" : "short",
       margin: cents(c.margin),
       leverage: c.leverage,

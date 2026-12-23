@@ -2,8 +2,8 @@ import { Networks, contract, rpc } from "@stellar/stellar-sdk";
 import deployment from "../../deployment.json";
 import specs from "../../contracts/spec.json";
 import {
-  symbols,
   type Candle,
+  type ChainMarket,
   type ChainPosition,
   type Desk,
   type Fill,
@@ -18,7 +18,7 @@ const server = new rpc.Server(rpcUrl, { timeout: 20000 });
 export const explorer = "https://stellar.expert/explorer/testnet/";
 export const contractUrl = explorer + "contract/" + deployment.tide;
 const UNIT = 100000n; // token units (7 decimals) per cent
-const MAX_AGE = 30 * 60; // seconds; the contract refuses trades on older marks
+const MAX_AGE = 30 * 60_000; // the contract refuses trades on older marks
 const DAY = 86400000;
 
 type Tx = contract.AssembledTransaction<any>;
@@ -46,6 +46,10 @@ const messages: Record<string, Record<number, string>> = {
     7: "The TVL feed is out of date, so trading is paused until the next update. You can still withdraw.",
     8: "TVL moved more than 1% from the price you saw. Check the new price and try again.",
     9: "The pool cannot cover a position this large right now. Try a smaller one.",
+    15: "New positions in this market are halted. You can still close yours.",
+    16: "That is not a DefiLlama protocol name.",
+    17: "That protocol is already listed.",
+    18: "The market list is full.",
     11: "New deposits and trades are paused. You can still close and withdraw.",
   },
   token: {
@@ -118,7 +122,8 @@ export type Live = {
   /** null until the account is activated */
   xlm: number | null;
   marksAt: number;
-  stale: boolean;
+  /** Listed, but without a first TVL yet. */
+  waiting: string[];
   paused: boolean;
   pool: number;
   /** Pool money that no open position needs. */
@@ -139,12 +144,15 @@ async function getJson<T>(path: string): Promise<T> {
   if (!r.ok) throw Error(`HTTP ${r.status}`);
   return r.json();
 }
-type Charts = { daily: Candle[][]; marks: { time: number; marks: number[] }[] };
+type Charts = {
+  protocols: Record<string, { name: string; bars: Candle[] }>;
+  marks: { time: number; marks: number[] }[];
+};
 let charts: { at: number; data: Charts } | undefined;
 async function loadCharts() {
   if (charts && Date.now() - charts.at < 60000) return charts.data;
   const data = await getJson<Charts>("/charts");
-  if (data.daily.every((d) => d.length)) charts = { at: Date.now(), data };
+  if (Object.keys(data.protocols).length) charts = { at: Date.now(), data };
   return data;
 }
 async function xlmOf(address: string) {
@@ -166,21 +174,23 @@ export async function loadLive(address: string): Promise<Live> {
     address ? xlmOf(address) : null,
     loadCharts().catch(() => null),
     address
-      ? getJson<{ fills: Fill[]; current: boolean }>(
-          "/history/" + address,
-        ).catch(() => null)
+      ? getJson<{
+          fills: (Omit<Fill, "market"> & { market: number })[];
+          current: boolean;
+        }>("/history/" + address).catch(() => null)
       : { fills: [], current: true },
   ]);
-  const at = Number(state.marks_at) * 1000,
-    marks: bigint[] = state.marks;
-  if (!marks.length)
+  const listed: ChainMarket[] = state.markets;
+  if (!listed.some((m) => m.mark))
     throw new Plain("The TVL feed has not started yet. Try again in a minute.");
   const start = Math.floor(Date.now() / DAY) * DAY,
     posted = (chart?.marks ?? []).filter((m) => m.time >= start);
-  const markets: Market[] = symbols.map((id, i) => {
-    const mark = Number(marks[i]),
-      today = posted.map((m) => m.marks[i]),
-      bars = [...(chart?.daily[i] ?? [])],
+  const markets: Market[] = listed.map(({ slug: id, halted, ...m }, index) => {
+    const mark = Number(m.mark),
+      at = Number(m.at) * 1000,
+      today = posted.map((p) => p.marks[index]).filter(Boolean),
+      known = chart?.protocols[id],
+      bars = [...(known?.bars ?? [])],
       last = bars.at(-1);
     // Today's candle: its opening value, then every value posted to the contract.
     const o =
@@ -195,27 +205,35 @@ export async function loadLive(address: string): Promise<Live> {
       l: Math.min(...all),
       c: mark,
     });
-    return { id, name: id[0].toUpperCase() + id.slice(1), mark, bars };
+    return {
+      id,
+      index,
+      name: known?.name ?? id[0].toUpperCase() + id.slice(1).replace(/-/g, " "),
+      mark,
+      at,
+      stale: Date.now() - at > MAX_AGE,
+      halted,
+      bars,
+    };
   });
   const positions = ((account?.positions ?? []) as ChainPosition[]).map(
     (p) => ({
       id: String(p.id),
-      market: symbols[p.market],
+      market: listed[p.market].slug,
       side: p.long ? ("long" as const) : ("short" as const),
       margin: Number(p.margin / UNIT),
       leverage: p.leverage,
       entry: Number(p.entry),
       opened: Number(p.opened) * 1000,
-      pnl: profit(p, marks[p.market]),
+      pnl: profit(p, listed[p.market].mark),
     }),
   );
-  const age = Date.now() / 1000 - Number(state.marks_at);
   return {
     address,
     wallet: Number(BigInt(wallet) / UNIT),
     xlm,
-    marksAt: at,
-    stale: age > MAX_AGE,
+    marksAt: Math.max(...markets.map((m) => m.at)),
+    waiting: markets.filter((m) => !m.mark).map((m) => m.id),
     paused: state.paused,
     pool: Number(BigInt(state.pool) / UNIT),
     admin: state.admin,
@@ -226,9 +244,12 @@ export async function loadLive(address: string): Promise<Live> {
       : "Trade history may be missing recent trades. Balances and positions are current.",
     desk: {
       available: Number((account?.balance ?? 0n) / UNIT),
-      markets,
+      markets: markets.filter((m) => m.mark),
       positions,
-      history: past?.fills ?? [],
+      history: (past?.fills ?? []).map((f) => ({
+        ...f,
+        market: listed[f.market].slug,
+      })),
     },
   };
 }
@@ -248,7 +269,32 @@ export const deposit = (user: string, cents: number) =>
   send("tide", user, "deposit", { user, amount: money(cents) });
 export const withdraw = (user: string, cents: number) =>
   send("tide", user, "withdraw", { user, amount: money(cents) });
+/** Accepts a DefiLlama link or slug, and checks that Tide's feed can use it. */
+async function addMarket(a: string, text: string) {
+  const slug = text
+    .trim()
+    .toLowerCase()
+    .replace(/^.*\/protocol\/(tvl\/)?/, "")
+    .replace(/[/?#].*$/, "");
+  if (!/^[a-z0-9.-]{1,48}$/.test(slug)) throw new Plain(messages.tide[16]);
+  const tvl = await fetch("https://api.llama.fi/tvl/" + slug, {
+    signal: AbortSignal.timeout(15000),
+  }).then(
+    (r) => (r.ok ? r.json() : null),
+    () => {
+      throw new Plain("DefiLlama did not answer. Try again in a minute.");
+    },
+  );
+  if (typeof tvl !== "number")
+    throw new Plain(`DefiLlama has no protocol called “${slug}”.`);
+  if (tvl < 1e6) throw new Plain("Tide lists protocols with a TVL above $1M.");
+  await send("tide", a, "add_market", { slug });
+  return slug;
+}
 export const admin = {
+  addMarket,
+  halt: (a: string, market: number, halted: boolean) =>
+    send("tide", a, "set_halted", { market, halted }),
   accept: (a: string) => send("tide", a, "accept_admin", {}),
   propose: (a: string, new_admin: string) =>
     send("tide", a, "propose_admin", { new_admin }),
@@ -271,7 +317,7 @@ export const open = (
 ) =>
   send("tide", user, "open", {
     user,
-    market: symbols.indexOf(m.id),
+    market: m.index,
     long: side === "long",
     margin: money(margin),
     leverage,

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { contract, rpc, Networks, type Keypair } from "@stellar/stellar-sdk";
-import type { ChainPosition } from "../data/model.js";
+import type { ChainMarket, ChainPosition } from "../data/model.js";
 const file = (p: string) =>
   JSON.parse(readFileSync(new URL("../../../" + p, import.meta.url), "utf8"));
 export const deployment = file(
@@ -13,8 +13,7 @@ const rpcUrl =
   process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
 export const server = new rpc.Server(rpcUrl, { timeout: 15000 });
 export type ChainState = {
-  marks: bigint[];
-  marks_at: bigint;
+  markets: ChainMarket[];
 };
 type Call<T> = Promise<contract.AssembledTransaction<T>>;
 export type TideContract = {
@@ -26,7 +25,7 @@ export type TideContract = {
   set_marks(a: { marks: bigint[] }): Call<void>;
   liquidate(a: { keeper: string; user: string; id: number }): Call<bigint>;
 };
-export function tide(signer: Keypair) {
+export function tide(signer?: Keypair) {
   return new contract.Client(
     new contract.Spec(file("contracts/spec.json").tide),
     {
@@ -34,8 +33,9 @@ export function tide(signer: Keypair) {
       networkPassphrase: Networks.TESTNET,
       rpcUrl,
       server,
-      publicKey: signer.publicKey(),
-      signTransaction: signer,
+      ...(signer
+        ? { publicKey: signer.publicKey(), signTransaction: signer }
+        : {}),
     },
   ) as unknown as TideContract;
 }
