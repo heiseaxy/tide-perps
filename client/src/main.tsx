@@ -466,6 +466,7 @@ function App() {
         ) : markets ? (
           <div className="page">
             <h1 className="display">Markets</h1>
+            <p>More protocols are on the way.</p>
             <section className="panel list">
               <MarketList d={d} go={go} />
             </section>
@@ -520,7 +521,7 @@ function App() {
                 Trade the percentage change in a protocol’s total value locked
                 (TVL) in USD, not its token price. Positions have no expiry.
               </p>
-              <h3>Start on Testnet</h3>
+              <h3>Get started</h3>
               <p>
                 Connect a Stellar wallet, collect free test dollars and deposit.
                 Then each trade is one signature. Your money sits in the

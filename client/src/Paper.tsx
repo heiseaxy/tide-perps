@@ -138,8 +138,8 @@ const sections: [string, ReactNode][] = [
         ]}
       />
       <p className="caption">
-        Table 1. Size of daily TVL changes, up or down, over 364 days to 22
-        December 2026. Source: DefiLlama daily history.
+        Table 1. Size of daily TVL changes in the first markets, up or down,
+        over 364 days to 22 December 2026. Source: DefiLlama daily history.
       </p>
       <p>
         On a typical day TVL moves about 1%, so leverage is needed for a
@@ -168,8 +168,9 @@ const sections: [string, ReactNode][] = [
       </ol>
       <p>
         <b>Contract.</b> One Soroban contract, written in Rust, holds every
-        trader's balance and positions, the pool, and the five marks. It has no
-        upgrade function: the rules a trader enters under cannot be changed.
+        trader's balance and positions, the pool, and one mark per market. It
+        has no upgrade function: the rules a trader enters under cannot be
+        changed.
       </p>
       <p>
         <b>Token.</b> Margin is Tide Test Dollar (tUSD), a SEP-41 token [3] with
@@ -260,7 +261,7 @@ const sections: [string, ReactNode][] = [
     "The TVL feed",
     <>
       <p>
-        The keeper reads all five values every 5 minutes. It posts when any has
+        The keeper reads every market every 5 minutes. It posts when any has
         changed, and at least every 12 minutes. If one market cannot be read
         after four tries, none is posted, so an old value is never presented as
         new. Two sets of checks stand between a bad reading and a trader.
@@ -359,6 +360,11 @@ const sections: [string, ReactNode][] = [
     "Limits and next steps",
     <>
       <p>
+        <b>More markets.</b> Tide is meant for any protocol with a reliable TVL.
+        This contract's market list is fixed, so adding protocols takes a new
+        deployment.
+      </p>
+      <p>
         <b>Trading ahead of the feed.</b> DefiLlama is public, so a trader can
         see a new value minutes before it is posted and open at the old mark. On
         Mainnet, orders must fill at the next update instead of the last one.
@@ -400,7 +406,7 @@ const sections: [string, ReactNode][] = [
       <Table
         head={["Parameter", "Value"]}
         rows={[
-          ["Markets", "Lido, Aave, Morpho, Uniswap, Ethena"],
+          ["First markets", "Lido, Aave, Morpho, Uniswap, Ethena"],
           ["Margin per position", "$1 to $10,000"],
           ["Leverage", "1× to 5×, whole numbers"],
           ["Open positions per account", "10"],

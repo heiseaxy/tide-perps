@@ -30,7 +30,7 @@ test(
       await p.goto(root);
       await p.getByRole("heading", { name: "Trade the tide" }).waitFor();
       await p.locator(".water svg").waitFor();
-      assert.equal(await p.locator(".readout a").count(), 5);
+      assert.equal(await p.locator(".readout a").count(), 3);
       await p
         .locator(".hero")
         .getByRole("link", { name: "Open the desk" })

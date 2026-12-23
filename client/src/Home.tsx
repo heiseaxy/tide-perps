@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { clock, percent, tvl, type Desk } from "./lib";
+import { clock, percent, stats, tvl, type Desk } from "./lib";
 import { Delta, Spark, Token } from "./ui";
 import desert from "./art/desert.webp";
 import desertTall from "./art/desert-tall.webp";
@@ -40,7 +40,7 @@ function Scramble({ text }: { text: string }) {
     </>
   );
 }
-/** All five protocols added up, day by day, drawn as a body of water. */
+/** Every listed protocol added up, day by day, drawn as a body of water. */
 function Water({ d }: { d: Desk }) {
   const box = useRef<HTMLDivElement>(null),
     [w, resize] = useState(1200);
@@ -104,9 +104,8 @@ function Water({ d }: { d: Desk }) {
       <div className="wrap">
         <h2 className="display">{tvl(now.v)} in the water</h2>
         <p>
-          That is the money inside Lido, Aave, Morpho, Uniswap and Ethena
-          together, {percent(change)} since {date(days[0].time)}. It moves every
-          day. On Tide you trade the move.
+          That is the money inside the protocols on Tide today,{" "}
+          {percent(change)} since {date(days[0].time)}.
         </p>
       </div>
       <div ref={box}>
@@ -114,7 +113,7 @@ function Water({ d }: { d: Desk }) {
           width="100%"
           height={h}
           role="img"
-          aria-label={`Total TVL of the five protocols: ${tvl(days[0].v)} on ${date(days[0].time)}, ${tvl(now.v)} now, highest ${tvl(high.v)}, lowest ${tvl(low.v)}`}
+          aria-label={`Total TVL of the protocols on Tide: ${tvl(days[0].v)} on ${date(days[0].time)}, ${tvl(now.v)} now, highest ${tvl(high.v)}, lowest ${tvl(low.v)}`}
         >
           <defs>
             <linearGradient id="deep" x1="0" x2="0" y1="0" y2="1">
@@ -150,22 +149,18 @@ const sides = [
     side: "Long",
     art: highTide,
     alt: "The canyon with the water high against the rock",
-    text: "You expect more money to flow in. $100 at 2× earns $10 if TVL rises 5%.",
   },
   {
     name: "Low tide",
     side: "Short",
     art: lowTide,
     alt: "The same canyon with the water drawn back to a stream",
-    text: "You expect money to flow out. $100 at 2× earns $10 if TVL falls 5%.",
   },
 ];
 export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
-  const strip = d?.markets.map((m) => (
-    <span key={m.id}>
-      {m.name} {tvl(m.mark)} <Delta m={m} />
-    </span>
-  ));
+  const movers = d?.markets
+    .toSorted((a, b) => Math.abs(stats(b).delta) - Math.abs(stats(a).delta))
+    .slice(0, 3);
   return (
     <div className="home">
       <section className="hero">
@@ -185,8 +180,8 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
               <Scramble text="the tide" />
             </h1>
             <p>
-              Money flows into DeFi protocols and back out again. Go long or
-              short on that flow, up to 5×.
+              Go long or short on the total value locked in DeFi protocols, up
+              to 5×.
             </p>
             <div className="calls">
               <Link className="primary" to="/trade">
@@ -200,10 +195,10 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
           {d && (
             <div className="readout">
               <header>
-                <span>Water levels</span>
+                <span>Biggest moves today</span>
                 <span>{clock(marksAt!)}</span>
               </header>
-              {d.markets.map((m) => (
+              {movers!.map((m) => (
                 <Link key={m.id} to={"/trade/" + m.id}>
                   <span>{m.name}</span>
                   <b>{tvl(m.mark)}</b>
@@ -214,14 +209,6 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
           )}
         </div>
       </section>
-      {d && (
-        <div className="marquee" aria-hidden="true">
-          <div>
-            {strip}
-            {strip}
-          </div>
-        </div>
-      )}
       {d && <Water d={d} />}
       <section className="wrap tides">
         {sides.map((s) => (
@@ -232,51 +219,14 @@ export function Home({ d, marksAt }: { d?: Desk; marksAt?: number }) {
             <div>
               <h2 className="display">{s.name}</h2>
               <h3 className={s.side.toLowerCase()}>{s.side}</h3>
-              <p>{s.text}</p>
             </div>
           </article>
         ))}
       </section>
-      <section className="wrap rules">
-        <h2 className="display">
-          Know the
-          <br />
-          water
-        </h2>
-        <dl>
-          <div>
-            <dt>You can lose your margin</dt>
-            <dd>
-              Never more than that. Once 90% is gone, the position is closed for
-              you.
-            </dd>
-          </div>
-          <div>
-            <dt>A win has a ceiling</dt>
-            <dd>
-              It stops at your position size. The pool sets that money aside
-              when you open.
-            </dd>
-          </div>
-          <div>
-            <dt>Your balance is yours</dt>
-            <dd>
-              It sits in the contract under your address. Only you can withdraw
-              it.
-            </dd>
-          </div>
-          <div>
-            <dt>This is a test network</dt>
-            <dd>
-              Everything runs on Stellar Testnet. You start with $10,000 in free
-              test dollars.
-            </dd>
-          </div>
-        </dl>
-      </section>
       {d && (
         <section className="wrap shore">
-          <h2 className="display">Five tides, one desk</h2>
+          <h2 className="display">Every protocol has a tide</h2>
+          <p>These are the first markets. More protocols are on the way.</p>
           <div>
             {d.markets.map((m) => (
               <Link key={m.id} to={"/trade/" + m.id}>

@@ -38,7 +38,7 @@ async function read(id: string) {
   }
   throw Error(`DefiLlama ${id}: ${problem}`);
 }
-/** All five or nothing: an old value must never be posted as a new one. */
+/** Every market or nothing: an old value must never be posted as a new one. */
 const readTvl = () => Promise.all(symbols.map(read));
 /**
  * What to post, or null to wait. A jump above 10% must show up in two readings in a row,
