@@ -9,3 +9,4 @@ coverage/
 .stellar/
 target/
 test_snapshots/
+content/**/*.mp4
