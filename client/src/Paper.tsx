@@ -201,7 +201,9 @@ const sections: [string, ReactNode][] = [
         A position has margin M, leverage L and entry mark E. Its size is S = M
         × L. At mark P, with d = +1 for a long and −1 for a short, its profit is
       </p>
-      <pre>{"raw = d × S × (P − E) / E\nPnL = min( S, max( −M, raw ) )"}</pre>
+      <pre>
+        {"raw = d × S × (P − E) / E − funding\nPnL = min( S, max( −M, raw ) )"}
+      </pre>
       <p>
         The result is rounded down to a cent. A loss therefore never exceeds the
         margin. A win never exceeds the size, a limit a long reaches when TVL
@@ -210,19 +212,46 @@ const sections: [string, ReactNode][] = [
       <Payoff />
       <p>
         <b>Example.</b> $100 of margin at 2× on Aave gives a size of $200. If
-        Aave's TVL rises 5%, a long earns $10 and a short loses $10.
+        Aave's TVL rises 5%, a long earns $10 and a short loses $10, before
+        costs.
       </p>
       <p>
-        <b>Order limits.</b> Every order carries the worst mark its trader will
-        accept, set by the site at 1% from the mark on screen. If the mark has
-        moved further, the contract refuses the order.
+        <b>Orders fill at the next TVL.</b> DefiLlama is public, so a trader
+        could see a new value before Tide posts it. An order to open or close
+        therefore waits for the first TVL read after it was placed, usually
+        within two minutes. Every posted mark carries the time its reading
+        began, and the contract compares the two. Anyone may trigger the fill;
+        the price is the same whoever does. An order can be cancelled until the
+        TVL that fills it has arrived.
       </p>
       <p>
-        <b>No funding rate.</b> On an order-book perpetual, funding pulls the
-        traded price toward the index. Tide has no separate traded price:
-        positions open and close at the mark itself, so there is no gap to
-        close. The cost is that nothing yet discourages all traders from taking
-        the same side. Section 9 returns to this.
+        <b>Order limits.</b> An order to open carries the worst mark its trader
+        will accept, set by the site at 1% from the mark on screen. If the next
+        mark is worse, the order does not open and its money is returned.
+      </p>
+      <p>
+        <b>Take profit and stop loss.</b> A position can carry two exit marks.
+        It closes at the first new mark that reaches one of them. That mark may
+        lie beyond the exit, since TVL moves in jumps.
+      </p>
+      <p>
+        <b>Fees.</b> 0.05% of the size to open and again to close, rounded up to
+        a cent and paid to the pool. A liquidated position pays no closing fee.
+      </p>
+      <p>
+        <b>Funding.</b> On an order-book perpetual, funding pulls the traded
+        price toward the index. Tide has no separate traded price, so funding
+        does another job: it charges the side that leaves the pool exposed. With
+        O₊ and O₋ the open interest of longs and shorts and G the market's gap
+        limit from section 5, a long pays per hour and unit of size
+      </p>
+      <pre>{"f = 0.02% × (O₊ − O₋) / G"}</pre>
+      <p>
+        and a short receives the same rate; when shorts are the larger side the
+        sign turns. The smaller side cannot absorb all that the larger pays, and
+        the rest goes to the pool, which carries the difference. Funding runs by
+        the second and settles when the position closes. It stops while a market
+        has no usable mark.
       </p>
     </>,
   ],
@@ -258,6 +287,21 @@ const sections: [string, ReactNode][] = [
         hold a dollar for each dollar of open size.
       </p>
       <p>
+        <b>Limits on open interest.</b> In each market the gap between longs and
+        shorts may not exceed
+      </p>
+      <pre>{"G = min( B / 10, TVL / 100 )"}</pre>
+      <p>
+        and longs and shorts together may not exceed 2G. An order that narrows
+        the gap is always within the first limit. The second term protects small
+        protocols: moving a protocol's TVL by some percentage takes at least
+        sixty times the money that the same move can earn on Tide.
+      </p>
+      <p>
+        Fees and funding do not weaken the guarantee. Fees only add to B, and
+        funding is inside the PnL, which stays capped at S.
+      </p>
+      <p>
         Traders' balances and margin are accounted for outside B. The contract's
         token holdings always cover B plus every balance and every margin.
       </p>
@@ -268,7 +312,8 @@ const sections: [string, ReactNode][] = [
     <>
       <p>
         The keeper reads every market every 5 minutes. It posts when any has
-        changed, and at least every 12 minutes. A market that cannot be read
+        changed, and at least every 12 minutes. When an order is waiting it
+        reads again as soon as the contract allows. A market that cannot be read
         after four tries is left out of the post: its mark keeps its old time,
         so an old value is never presented as new, and the other markets carry
         on. Two sets of checks stand between a bad reading and a trader.
@@ -278,21 +323,24 @@ const sections: [string, ReactNode][] = [
         rows={[
           ["Plausible value", "$1M to $1T", "Keeper"],
           [
-            "First value, or a jump above about 10%",
+            "First value, or a jump above about 5%",
             "Seen in two readings",
             "Keeper",
           ],
-          ["Largest step", "10% per update", "Contract"],
-          ["Shortest gap", "4 minutes", "Contract"],
+          ["Largest step", "5% per update", "Contract"],
+          ["Shortest gap", "1 minute", "Contract"],
+          ["Longest delay from reading to posting", "2 minutes", "Contract"],
           ["Oldest usable mark", "30 minutes", "Contract"],
           ["Who may post", "The feeder key", "Contract"],
         ]}
       />
       <p className="caption">Table 2. Limits on the feed.</p>
       <p>
-        A confirmed large move reaches the contract in steps. A 5× position
-        needs an 18% move to be liquidated, so a newly opened one always
-        survives the first update after it opens.
+        A confirmed large move reaches the contract in steps. While it does, the
+        next marks are predictable, so no order fills until a step is smaller
+        than the limit. Liquidation continues. A 5× position needs an 18% move
+        to be liquidated, so a newly opened one survives at least the first
+        three updates.
       </p>
       <p>
         If a market's feed stops for 30 minutes, opening, closing and
@@ -306,7 +354,8 @@ const sections: [string, ReactNode][] = [
     <>
       <p>
         A position can be liquidated once it has lost 90% of its margin, that is
-        when TVL has moved against it by 0.9 / L.
+        when TVL has moved against it by 0.9 / L. Funding paid brings that point
+        closer, funding earned moves it away.
       </p>
       <Table
         head={[
@@ -339,7 +388,7 @@ const sections: [string, ReactNode][] = [
         rows={[
           [
             "Trader",
-            "Deposit, withdraw, open, close",
+            "Deposit, withdraw, open, close, cancel, set exits",
             "Act for another account",
           ],
           ["Feeder", "Post marks within Table 2", "Move any money directly"],
@@ -348,7 +397,11 @@ const sections: [string, ReactNode][] = [
             "List and halt markets, pause new trades, replace the feeder, take unreserved pool money",
             "Touch balances or margin, block withdrawals, change the code",
           ],
-          ["Anyone", "Liquidate, add to the pool, read all state", "—"],
+          [
+            "Anyone",
+            "Fill waiting orders, liquidate, add to the pool, read all state",
+            "—",
+          ],
         ]}
       />
       <p className="caption">Table 4. What each party can do.</p>
@@ -359,7 +412,7 @@ const sections: [string, ReactNode][] = [
         Admin control moves only when the new holder accepts it.
       </p>
       <p>
-        Fifteen contract tests cover the trading rules, permissions and feed
+        Twenty-five contract tests cover the trading rules, permissions and feed
         limits. One runs 600 random actions and checks after each that the
         contract's token holdings match its books. The complete journey, from
         wallet connection to withdrawal, has been run on Testnet, as has a
@@ -371,26 +424,9 @@ const sections: [string, ReactNode][] = [
     "Limits and next steps",
     <>
       <p>
-        <b>Trading ahead of the feed.</b> DefiLlama is public, so a trader can
-        see a new value minutes before it is posted and open at the old mark. On
-        Mainnet, orders must fill at the next update instead of the last one.
-        This is the most important change to make.
-      </p>
-      <p>
         <b>One source.</b> TVL comes from one provider through one feeder.
         Several independent feeders, each computing TVL from chain data, would
         remove that dependency.
-      </p>
-      <p>
-        <b>Moving the underlying.</b> A large holder can change a protocol's TVL
-        by depositing or withdrawing. The money is not spent, only moved, so the
-        attack is cheaper than moving a token's price. Open interest in each
-        market should be capped below what such a move could earn.
-      </p>
-      <p>
-        <b>One-sided demand.</b> The pool carries the net position of all
-        traders. A fee that grows with the imbalance would pay it for that risk
-        and attract the other side.
       </p>
       <p>
         <b>Outside liquidity.</b> The pool issues no shares today. Shares would
@@ -419,7 +455,10 @@ const sections: [string, ReactNode][] = [
           ["Open positions per account", "10"],
           ["Liquidation", "90% of margin lost"],
           ["Liquidator's reward", "Up to 1% of margin"],
-          ["Trading fee, funding", "None"],
+          ["Trading fee", "0.05% of size to open, 0.05% to close"],
+          ["Funding", "Up to 0.02% of size an hour"],
+          ["Long/short gap per market", "10% of the pool or 1% of TVL"],
+          ["Open interest per market", "Twice the gap limit"],
         ]}
       />
       <p className="caption">Table 5. Contract parameters.</p>
@@ -445,7 +484,7 @@ export const Paper = () => (
   <article className="wrap doc">
     <header>
       <h1 className="display">Perpetuals on total value locked</h1>
-      <p>Tide technical paper · Version 1 · December 2026</p>
+      <p>Tide technical paper · Version 2 · December 2026</p>
     </header>
     <nav aria-label="Contents">
       {sections.map(([title], i) => (

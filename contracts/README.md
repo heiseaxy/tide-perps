@@ -13,8 +13,8 @@ The deploy script creates the `tide-admin` key in the system keychain and the fe
 
 | Who | Functions |
 | --- | --- |
-| Trader (signs) | `deposit`, `withdraw`, `open`, `close` |
-| Anyone | `liquidate`, `fund`, `state`, `account` |
+| Trader (signs) | `deposit`, `withdraw`, `open`, `close`, `cancel`, `set_exits` |
+| Anyone | `fill` (an order, a close or an exit, once a newer TVL is in), `liquidate`, `fund`, `state`, `account` |
 | Feeder | `set_marks` |
 | Admin | `add_market` (a DefiLlama slug), `set_halted` (one market), `defund` (unreserved pool money only), `set_paused`, `set_feeder`, `propose_admin`; the new admin then calls `accept_admin` |
 
@@ -22,7 +22,7 @@ There is no upgrade function. Pausing stops deposits and new positions, never cl
 
 ## Storage rent
 
-Testnet rent is high (about 65 test XLM per KB per week on 22 Dec 2026), so calls never extend storage. Entries unused for about a week are archived and restored by the next call that needs them, which pays for it. If the contract code itself is archived, that call costs hundreds of test XLM. To prevent it, extend all four entries every two weeks (17,280 ledgers is about a day). On 22 Dec 2026 they were extended to about 5 Jan 2027.
+Testnet rent is high (about 65 test XLM per KB per week on 22 Dec 2026), so calls never extend storage. Entries unused for about a week are archived and restored by the next call that needs them, which pays for it. If the contract code itself is archived, that call costs hundreds of test XLM. To prevent it, extend all four entries every two weeks (17,280 ledgers is about a day). The exchange was extended on 24 Dec 2026 to about 7 Jan 2027, tUSD on 22 Dec to about 5 Jan.
 
 ```sh
 stellar contract extend --network testnet --source-account tide-admin --id <contract> --durability persistent --ledgers-to-extend 241920

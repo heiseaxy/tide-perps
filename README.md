@@ -1,11 +1,14 @@
 # Tide
 
-Trade the change in any DeFi protocol's **total value locked (TVL)** — long or short, 1–5× leverage, no expiry, no funding rate. Built on **Stellar Soroban (Testnet)**.
+Trade the change in any DeFi protocol's **total value locked (TVL)** — long or short, 1–5× leverage, no expiry. Built on **Stellar Soroban (Testnet)**.
 
 ## Features
 - **Open market list:** add any protocol by its DefiLlama slug (up to 50 markets) from Admin controls.
 - **On-chain exchange:** trader balances, positions, pool solvency reserves, TVL marks, and liquidations enforced by Soroban.
-- **Live keeper:** posts DefiLlama TVL every 5–12 minutes (per-market freshness, 10% step cap) and liquidates positions at 90% loss.
+- **Next-TVL fills:** orders open and close at the first TVL read after they are placed, usually within two minutes, so nobody can trade at a stale number.
+- **Take profit and stop loss**, stored in the contract and filled by the keeper (or anyone).
+- **Open interest caps, funding and fees:** each market's long/short gap is capped; the larger side pays the smaller up to 0.02% an hour; 0.05% of size to open and to close goes to the pool.
+- **Live keeper:** posts DefiLlama TVL when it changes, when an order waits and at least every 12 minutes (5% step cap), fills orders and liquidates positions at 90% loss.
 - **Wallets supported:** Varial (Freighter), MetaMask, xBull, Albedo, Hana.
 - **Technical paper:** built into the app at `#/paper` (`client/src/Paper.tsx`).
 

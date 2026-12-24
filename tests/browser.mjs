@@ -151,12 +151,28 @@ test(
       step("deposited");
       await p.getByLabel("Close dialog").click();
       await p.locator(".leverage button").nth(1).click();
+      await p.getByLabel("Take profit / stop loss").check();
+      await p.getByLabel("Take profit percent").fill("20");
       await p.getByRole("button", { name: /^open long/i }).click();
-      await row(p).waitFor();
+      await p.locator(".pending").waitFor();
+      step("order placed");
+      await p.shot("4-waiting");
+      await row(p).getByRole("button", { name: "Cancel" }).click();
+      await p.getByText("Order cancelled").waitFor();
+      step("cancelled");
+      await p.getByRole("button", { name: /^open long/i }).click();
+      await p.locator(".pending").waitFor();
+      await row(p)
+        .getByRole("button", { name: "Close" })
+        .waitFor({ timeout: 180000 });
       assert.match(await row(p).textContent(), /Lido.*long 2×.*\$200\.00/);
       step("opened");
       const levels = await p.locator(".level text").allTextContents();
-      assert.equal(levels.length, 2);
+      assert.equal(levels.length, 3);
+      assert.ok(
+        levels.some((t) => /^Take profit · Long 2×/.test(t)),
+        levels.join(),
+      );
       assert.ok(
         levels.some((t) => /^Entry · Long 2×/.test(t)),
         levels.join(),
@@ -165,11 +181,22 @@ test(
         levels.some((t) => /^Liquidation · Long 2×/.test(t)),
         levels.join(),
       );
-      await p.shot("4-position");
+      await p.shot("4b-position");
+      await row(p).getByRole("button", { name: "TP/SL" }).click();
+      await p.locator("dialog").getByLabel("Stop loss percent").fill("10");
+      await p.shot("4c-exits");
+      await p.getByRole("button", { name: "Save" }).click();
+      await p.getByText("Exits saved").waitFor();
+      step("exits changed");
       await p.reload();
       await row(p).getByRole("button", { name: "Close" }).click();
       step("still connected after reload");
       await p.getByRole("button", { name: "Confirm close" }).click();
+      await p.locator(".book").getByText("Closes at the next TVL").waitFor();
+      await p
+        .getByText("No open positions. Choose a market to start.")
+        .waitFor({ timeout: 180000 });
+      await p.getByRole("button", { name: "Trade history" }).click();
       await p.getByRole("link", { name: "Closed" }).waitFor();
       step("closed, in history");
       await p.shot("5-history");

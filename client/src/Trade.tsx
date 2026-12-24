@@ -9,9 +9,13 @@ import {
 } from "lucide-react";
 import {
   account,
+  away,
   cents,
   clock,
   color,
+  compact,
+  fee,
+  rate,
   signed,
   tvl,
   usd,
@@ -21,7 +25,7 @@ import {
   type Market,
   type Side,
 } from "./lib";
-import { contractUrl, open, type Live, type Panel } from "./chain";
+import { contractUrl, open, type Exits, type Live, type Panel } from "./chain";
 import { Delta, Row, Stat, Token } from "./ui";
 import Chart from "./Chart";
 export function Horizon({ m, choose }: { m: Market; choose: () => void }) {
@@ -41,8 +45,20 @@ export function Horizon({ m, choose }: { m: Market; choose: () => void }) {
       <Stat name="Today (UTC)">
         <Delta m={m} />
       </Stat>
-      <Stat name="30d high">{tvl(high)}</Stat>
-      <Stat name="30d low">{tvl(low)}</Stat>
+      <Stat name="30d range">
+        {tvl(low)} – {tvl(high)}
+      </Stat>
+      <Stat name="Open interest">
+        <span title="Long / short">
+          <span className="up">{compact(m.long)}</span>{" "}
+          <span className="down">{compact(m.short)}</span>
+        </span>
+      </Stat>
+      <Stat name="Funding / hour">
+        <span title="What longs pay shorts; the other way round if negative">
+          {rate(m.funding)}
+        </span>
+      </Stat>
     </div>
   );
 }
@@ -62,7 +78,9 @@ export function Instrument({ m, live }: { m: Market; live: Live }) {
               ? "Feed out of date, trading paused · last"
               : m.halted
                 ? "New positions halted · last TVL"
-                : "TVL from DefiLlama · posted"}{" "}
+                : m.moving
+                  ? "Large move, orders wait until it is fully posted · last TVL"
+                  : "TVL from DefiLlama · posted"}{" "}
           {clock(m.at)}
         </span>
         <a href={contractUrl} target="_blank" rel="noreferrer">
@@ -71,6 +89,69 @@ export function Instrument({ m, live }: { m: Market; live: Live }) {
       </div>
     </section>
   );
+}
+/** Take profit and stop loss as TVL moves from `mark`, in percent. */
+export function ExitFields({
+  mark,
+  long,
+  text,
+  set,
+}: {
+  mark: number;
+  long: boolean;
+  text: [string, string];
+  set: (text: [string, string]) => void;
+}) {
+  return (
+    <div className="exits">
+      {(["Take profit", "Stop loss"] as const).map((name, i) => {
+        const up = long === (i === 0),
+          percent = Number(text[i]);
+        return (
+          <label key={name}>
+            {name}
+            <span className="amount">
+              <span>{up ? "+" : "−"}</span>
+              <input
+                aria-label={name + " percent"}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="None"
+                value={text[i]}
+                onChange={(e) =>
+                  set(
+                    text.map((t, j) => (j === i ? e.target.value : t)) as [
+                      string,
+                      string,
+                    ],
+                  )
+                }
+              />
+              <span>%</span>
+            </span>
+            <small>
+              {percent > 0 ? tvl(away(mark, up, percent)) : "TVL move"}
+            </small>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+/** The typed percentages as marks, or null if one cannot be used. */
+export function exitMarks(
+  mark: number,
+  long: boolean,
+  text: [string, string],
+): Exits | null {
+  const [take, stop] = text.map((t, i) => {
+    const up = long === (i === 0);
+    if (!t.trim()) return 0;
+    return /^\d+(\.\d*)?$/.test(t) && Number(t) > 0 && (up || Number(t) < 100)
+      ? away(mark, up, Number(t))
+      : NaN;
+  });
+  return take >= 0 && stop >= 0 ? { take, stop } : null;
 }
 export function Ticket({
   m,
@@ -89,25 +170,36 @@ export function Ticket({
   const { address, desk: d } = live;
   const [side, select] = useState<Side>("long"),
     [amount, set] = useState("100"),
-    [lev, leverage] = useState(1);
+    [lev, leverage] = useState(1),
+    [exits, setExits] = useState<[string, string]>();
   const margin = cents(amount),
     valid = margin >= 100 && margin <= 1000000,
     size = valid ? margin * lev : 0,
     long = side === "long",
-    max = Math.min(1000000, d.available);
+    // Leaves enough for the opening fee.
+    max = Math.min(
+      1000000,
+      Math.max(0, Math.floor(d.available / (1 + lev * 0.0005)) - 1),
+    ),
+    cost = margin + fee(size),
+    marks = exitMarks(m.mark, long, exits ?? ["", ""]),
+    pays = m.funding * (long ? 1 : -1),
+    // Growing the larger side stops at the gap limit; both sides together at twice that.
+    after = Math.abs(m.long - m.short + (long ? size : -size)),
+    full =
+      m.long + m.short + size > m.gap * 2 ||
+      (after > m.gap && after > Math.abs(m.long - m.short));
   // Without a wallet or enough balance, the main button leads to the missing step.
-  const needsFunds =
-    !address || d.available < Math.max(valid ? margin : 0, 100);
+  const needsFunds = !address || d.available < Math.max(valid ? cost : 0, 101);
   const err = !valid
     ? "Enter $1 to $10,000 with up to two decimals."
     : address && needsFunds
       ? "More than your balance on Tide. Deposit to trade."
-      : "";
-  const swing = (up: boolean) => (
-    <span className={up === long ? "up" : "down"}>
-      {signed(Math.round(size / 20) * (up === long ? 1 : -1))}
-    </span>
-  );
+      : full
+        ? "Over this market's open interest limit. Try a smaller size or the other side."
+        : !marks
+          ? "Enter exits as percentages above 0, or leave them empty."
+          : "";
   return (
     <section className="panel ticket">
       <div className="sectionHead">
@@ -122,8 +214,8 @@ export function Ticket({
           if (needsFunds) fund();
           else if (!err)
             run(
-              () => open(address, m, side, margin, lev),
-              `${m.name} ${side} opened · ${usd(size)} exposure`,
+              () => open(address, m, side, margin, lev, marks!),
+              `${m.name} ${side} placed. It opens at the next TVL`,
               opened,
             );
         }}
@@ -197,14 +289,26 @@ export function Ticket({
             </button>
           ))}
         </div>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={!!exits}
+            onChange={(e) => setExits(e.target.checked ? ["", ""] : undefined)}
+          />
+          Take profit / stop loss
+        </label>
+        {exits && (
+          <ExitFields mark={m.mark} long={long} text={exits} set={setExits} />
+        )}
         <div className="metrics">
           <Row name="Position size">{usd(size)}</Row>
-          <Row name="Entry TVL">{tvl(m.mark)}</Row>
+          <Row name="Entry">Next TVL, now {tvl(m.mark)}</Row>
           <Row name="Liquidation TVL">
             {tvl(liquidation(m.mark, long, lev))}
           </Row>
-          <Row name="TVL +5% / −5%">
-            {swing(true)} / {swing(false)}
+          <Row name="Fee to open">{usd(fee(size))}</Row>
+          <Row name={pays < 0 ? "Funding you earn" : "Funding you pay"}>
+            {rate(Math.abs(pays)).replace("+", "")} / hour
           </Row>
         </div>
         <button
@@ -239,7 +343,7 @@ export function Ticket({
   );
 }
 export function Balance({ d, fund }: { d: Desk; fund?: () => void }) {
-  const { equity, margin, realized, unrealized } = account(d);
+  const { equity, margin, waiting, realized, unrealized } = account(d);
   return (
     <section className="panel">
       <div className="sectionHead">
@@ -253,6 +357,7 @@ export function Balance({ d, fund }: { d: Desk; fund?: () => void }) {
         <Row name="Equity">{usd(equity)}</Row>
         <Row name="Available">{usd(d.available)}</Row>
         <Row name="Margin in use">{usd(margin)}</Row>
+        {waiting > 0 && <Row name="Waiting orders">{usd(waiting)}</Row>}
         <Row name="Unrealized P&L">
           <span className={color(unrealized)}>{signed(unrealized)}</span>
         </Row>

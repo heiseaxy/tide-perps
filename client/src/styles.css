@@ -1442,3 +1442,40 @@ dialog h2 {
     margin-top: 0;
   }
 }
+.exits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.exits small {
+  color: var(--muted);
+}
+.exits .amount {
+  font-size: 15px;
+  padding: 5px 10px;
+  margin: 5px 0 3px;
+}
+.exits .amount input {
+  font-size: 15px;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toggle input {
+  accent-color: var(--orange);
+}
+.book .actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pending {
+  color: var(--muted);
+}

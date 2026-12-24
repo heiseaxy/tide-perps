@@ -1,19 +1,20 @@
 # Tide: Security Audit Notes (2026-12-24)
 
-**Status:** Testnet only (`CB63VHBHPIWOEF33657ZDZ4JJZOVDWY6J5SLFNL37K46OLVFLTWKVCWX`). No outside audit yet.
+**Status:** Testnet only (see `deployment.json`). No outside audit yet.
 
 ## Manual audit findings
 
 ### Exchange contract (`contracts/soroban/perps/src/lib.rs`)
 - **Solid:**
-  - `deposit`, `withdraw`, `open`, `close`, `liquidate`, `fund`, `defund`, `add_market`, `set_halted`, `set_paused`, `set_feeder`, `propose_admin`, `accept_admin` all enforce `require_auth()` on the right role.
+  - `deposit`, `withdraw`, `open`, `close`, `cancel`, `set_exits`, `liquidate`, `fund`, `defund`, `add_market`, `set_halted`, `set_paused`, `set_feeder`, `propose_admin`, `accept_admin` all enforce `require_auth()` on the right role.
   - `withdraw` always works even when paused or when the feed is down.
   - `profit()` cannot overflow `i128` (`size(p) <= 5e11`, `change <= 1e10`, product `<= 5e21`).
-  - `set_marks()` rejects stale/huge moves (`MAX_STEP_BPS = 10%`, `MIN_GAP = 240s`, `MAX_MARK = $1T`).
+  - `set_marks()` rejects stale/huge moves (`MAX_STEP_BPS = 5%`, `MIN_GAP = 60s`, `MAX_DELAY = 120s`, `MAX_MARK = $1T`).
+  - `fill` needs no signature: its price is the same whoever calls it. Orders, closes and exits fill only at a TVL read after they were placed, and not while a jump is still being posted in steps. They cannot be cancelled or changed once the TVL that fills them is in.
+  - Fees and funding stay inside the solvency rule: profit after funding is still capped at the reserved size.
   - Pool solvency invariant holds: `reserved` reserves max possible win (`margin * leverage`) on `open`.
-- **Minor improvements before Mainnet (not changed yet to keep Testnet deployment intact):**
+- **Minor improvements before Mainnet:**
   - Emit events on `set_feeder`, `propose_admin`, `accept_admin`, `set_paused`, `set_halted` so off-chain monitoring catches role/state changes.
-  - In `close()`, move the `PriceMoved` check above `settle()` for readability (behavior is unchanged because Soroban reverts on panic).
   - In `__constructor`, consider asserting `admin != feeder`.
   - Add a **multi-sig / hardware wallet** as `admin` before Mainnet.
 

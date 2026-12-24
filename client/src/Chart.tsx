@@ -82,11 +82,20 @@ export default function Chart({
       },
       {
         id: p.id + "l",
-        v: liquidation(p.entry, long, p.leverage),
+        v: liquidation(p.entry, long, p.leverage, p.funding / p.margin),
         text: `Liquidation · ${name}`,
         tone: "#fd8a46",
         opened: 0,
       },
+      ...(["take", "stop"] as const)
+        .filter((k) => p[k])
+        .map((k) => ({
+          id: p.id + k,
+          v: p[k],
+          text: `${k === "take" ? "Take profit" : "Stop loss"} · ${name}`,
+          tone: k === "take" ? "#5fd0bf" : "#ff6252",
+          opened: 0,
+        })),
     ];
   });
   const lowest = Math.min(...data.map((b) => b.l)),

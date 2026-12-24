@@ -1,14 +1,22 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import type { ChainMarket, ChainPosition } from "../data/model.js";
-import { tide } from "./contract.js";
+import {
+  exiting,
+  indexAt,
+  profit,
+  ready,
+  type ChainMarket,
+  type ChainPosition,
+} from "../data/model.js";
+import { tide, type ChainAccount } from "./contract.js";
 import { sync, holders } from "./index.js";
 import { refreshHistory } from "./history.js";
-// Two jobs: post DefiLlama's TVL to the contract, and liquidate positions that lost 90%.
+// Three jobs: post DefiLlama's TVL to the contract, fill the orders and exits it settles, and
+// liquidate positions that lost 90%.
 const SOURCE = process.env.TVL_SOURCE || "https://api.llama.fi/tvl/"; // overridden only by tests
 const POLL = Number(process.env.TVL_POLL_MS || 5 * 60_000), // how often DefiLlama is read
   HEARTBEAT = 12 * 60, // post at least this often (seconds), changed or not
-  GAP = 245, // the contract refuses updates closer than 240 s
-  STEP = 0.0999; // and moves above 10% per update
+  GAP = 65, // the contract refuses readings closer than 60 s
+  STEP = 0.0499; // and moves above 5% per update
 const why = (e: unknown) =>
   e instanceof Error ? e.message.split("\n")[0] : String(e);
 const warn = (what: string, e: unknown) =>
@@ -51,17 +59,18 @@ const readTvl = (markets: ChainMarket[]) =>
     ),
   );
 /**
- * What to post, or null to wait. A market's first value, or a jump above 10%, must show up in
- * two readings in a row. A jump then goes out in steps the contract accepts. 0 skips a market.
+ * What to post, or null to wait. A market's first value, or a jump above 5%, must match a
+ * reading from some minutes earlier (`before`). A jump then goes out in steps the contract
+ * accepts. 0 skips a market. `waiting` marks the markets where someone needs a new TVL.
  */
 export function plan(
   now: { mark: number; at: number }[],
   next: number[],
   before: number[] | null,
   time: number,
+  waiting: boolean[] = [],
 ) {
-  if (!now.length || time - Math.max(...now.map((m) => m.at)) < GAP)
-    return null;
+  if (!rested(now, time)) return null;
   const post = now.map(({ mark }, i) => {
     const v = next[i],
       seen = before?.[i],
@@ -75,15 +84,17 @@ export function plan(
     );
   });
   const due = post.some(
-    (v, i) => v && (v !== now[i].mark || time - now[i].at >= HEARTBEAT),
+    (v, i) =>
+      v && (waiting[i] || v !== now[i].mark || time - now[i].at >= HEARTBEAT),
   );
   return due ? post : null;
 }
+/** Whether the contract would take a new reading. */
+const rested = (now: { at: number }[], time: number) =>
+  now.length > 0 && time - Math.max(...now.map((m) => m.at)) >= GAP;
 /** The contract's rule: a loss of at least 90% of the margin. */
-export function liquidatable(p: ChainPosition, mark: bigint) {
-  const move = (mark - p.entry) * (p.long ? 1n : -1n);
-  return -move * BigInt(p.leverage) * 100n >= p.entry * 90n;
-}
+export const liquidatable = (p: ChainPosition, mark: bigint, index: bigint) =>
+  BigInt(-profit(p, mark, index).pnl) * 100000n * 100n >= p.margin * 90n;
 const STALE = 20 * 60_000; // the contract stops trades at 30 minutes; this leaves time to act
 let posted: number | null = null; // newest TVL post on the contract; null without a key
 /** Whether TVL is still reaching the contract. */
@@ -101,65 +112,93 @@ export function startKeeper() {
   posted = Date.now(); // until the first read, count from the start
   const key = Keypair.fromSecret(secret),
     chain = tide(key);
-  let next: number[] | null = null,
-    before: number[] | null = null,
-    polled = 0;
+  let readings: { at: number; values: number[] }[] = [];
+  const seconds = () => Date.now() / 1000;
   const note = (markets: ChainMarket[]) =>
     (posted = Math.max(0, ...markets.map((m) => Number(m.at))) * 1000);
   async function tick() {
     // One failed step must not stop the ones after it.
-    let { markets } = (await chain.state()).result;
+    let { markets, pool } = (await chain.state()).result;
     note(markets);
-    const added = next?.length !== markets.length;
-    let fresh = true;
-    if (added || Date.now() - polled >= POLL) {
-      const values = await readTvl(markets);
-      fresh = values.some((v) => v);
-      if (fresh) {
-        before = next;
-        next = values;
-        polled = Date.now();
+    await sync().catch((e) => warn("Event sync", e));
+    const accounts: ({ user: string } & ChainAccount)[] = [];
+    for (const user of holders())
+      await chain.account({ user }).then(
+        (t) => accounts.push({ user, ...t.result }),
+        (e) => warn("Account", e),
+      );
+    const waiting = markets.map(
+      (m, i) =>
+        m.moving ||
+        accounts.some(
+          (a) =>
+            a.orders.some((o) => o.market === i && o.placed >= m.at) ||
+            a.positions.some(
+              (p) => p.market === i && p.closing && p.since >= m.at,
+            ),
+        ),
+    );
+    const now = markets.map((m) => ({
+        mark: Number(m.mark),
+        at: Number(m.at),
+      })),
+      last = readings.at(-1);
+    if (
+      rested(now, seconds()) &&
+      (waiting.includes(true) ||
+        last?.values.length !== markets.length ||
+        Date.now() - last.at >= POLL)
+    ) {
+      // An order placed while DefiLlama is being read must wait for the next reading.
+      const at = Date.now(),
+        next = await readTvl(markets),
+        before = readings.findLast((r) => at - r.at >= POLL * 0.8);
+      if (next.some((v) => v))
+        readings = [
+          ...readings.filter((r) => at - r.at < POLL * 3),
+          { at, values: next },
+        ];
+      const post = plan(now, next, before?.values ?? null, at / 1000, waiting);
+      if (post) {
+        const marks = post.map(BigInt),
+          read = BigInt(Math.floor(at / 1000));
+        await (await chain.set_marks({ marks, read })).signAndSend();
+        console.log(
+          new Date().toISOString(),
+          "Posted TVL",
+          post.map((n) => (n / 1e7).toFixed(3) + "B").join(" "),
+        );
+        ({ markets, pool } = (await chain.state()).result);
+        note(markets);
       }
     }
-    const post =
-      fresh &&
-      next &&
-      plan(
-        markets.map((m) => ({ mark: Number(m.mark), at: Number(m.at) })),
-        next,
-        before,
-        Date.now() / 1000,
-      );
-    if (post) {
-      await (await chain.set_marks({ marks: post.map(BigInt) })).signAndSend();
-      console.log(
-        new Date().toISOString(),
-        "Posted TVL",
-        post.map((n) => (n / 1e7).toFixed(3) + "B").join(" "),
-      );
-      ({ markets } = (await chain.state()).result);
-      note(markets);
-    }
-    await sync().catch((e) => warn("Event sync", e));
-    for (const user of holders())
-      try {
-        const { positions } = (await chain.account({ user })).result;
-        for (const p of positions) {
-          const { mark, at } = markets[p.market];
-          if (Date.now() / 1000 - Number(at) > 29 * 60) continue;
-          if (liquidatable(p, mark)) {
+    const fill = async (user: string, id: number) => {
+      const { result } = await (await chain.fill({ user, id })).signAndSend();
+      console.log("Filled", id, result ? `refused (${result})` : "");
+    };
+    for (const { user, orders, positions } of accounts) {
+      for (const o of orders)
+        if (ready(markets[o.market], o.placed, seconds()))
+          await fill(user, o.id).catch((e) => warn("Order " + o.id, e));
+      for (const p of positions)
+        try {
+          const m = markets[p.market];
+          if (seconds() - Number(m.at) > 29 * 60) continue;
+          if (exiting(p, m.mark) && ready(m, p.since, seconds()))
+            await fill(user, p.id);
+          else if (liquidatable(p, m.mark, indexAt(pool, m, seconds()))) {
             const tx = { keeper: key.publicKey(), user, id: p.id };
             await (await chain.liquidate(tx)).signAndSend();
             console.log("Liquidated position", p.id);
           }
+        } catch (e) {
+          warn("Position " + p.id, e);
         }
-      } catch (e) {
-        warn("Liquidation check", e);
-      }
+    }
   }
   const loop = async () => {
     await tick().catch((e) => warn("Keeper", e));
-    setTimeout(loop, 30_000).unref();
+    setTimeout(loop, 20_000).unref();
   };
   void loop();
 }

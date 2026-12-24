@@ -18,9 +18,13 @@ type Closed = {
   entry: bigint;
   exit: bigint;
   pnl: bigint;
+  fees: bigint;
   opened: bigint;
-  liquidated: boolean;
+  reason: number;
 };
+type Cancelled = Closed & { mark: bigint; placed: bigint };
+const reasons = ["Closed", "Take profit", "Stop loss", "Liquidated"];
+/** An order is followed from the moment it is placed; its position keeps its number. */
 function save(
   name: string,
   user: string,
@@ -28,30 +32,33 @@ function save(
   time: number,
   tx: string,
 ) {
-  if (name === "opened")
+  if (name === "ordered")
     db.prepare("INSERT OR IGNORE INTO chain_open VALUES(?,?,?)").run(
       id,
       user,
       (data as Closed).id,
     );
-  else if (name === "closed") {
-    const c = data as Closed;
+  else if (name === "closed" || name === "cancelled") {
+    const c = data as Cancelled,
+      open = name === "closed";
     db.prepare("DELETE FROM chain_open WHERE contract=? AND id=?").run(
       id,
       c.id,
     );
+    if (!open && !c.reason) return; // the trader took it back
     const fill = {
       id: String(c.id),
       market: c.market,
       side: c.long ? "long" : "short",
       margin: cents(c.margin),
       leverage: c.leverage,
-      entry: Number(c.entry),
-      exit: Number(c.exit),
-      pnl: cents(c.pnl),
-      opened: Number(c.opened) * 1000,
+      entry: open ? Number(c.entry) : 0,
+      exit: Number(open ? c.exit : c.mark),
+      pnl: open ? cents(c.pnl - c.fees) : 0,
+      opened: Number(open ? c.opened : c.placed) * 1000,
       closed: time,
-      reason: c.liquidated ? "Liquidated" : "Closed",
+      reason: open ? reasons[c.reason] : "Not opened",
+      code: open ? undefined : c.reason,
       tx,
     };
     db.prepare("INSERT OR IGNORE INTO chain_fill VALUES(?,?,?,?,?)").run(

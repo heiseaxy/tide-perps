@@ -4,10 +4,13 @@ import { Funds } from "./Funds";
 import { Admin } from "./Admin";
 import {
   activate,
+  cancel,
   close as closePosition,
   explorer,
   loadLive,
   readable,
+  refusal,
+  setExits,
   type Panel,
   type Run,
 } from "./chain";
@@ -43,12 +46,20 @@ import {
   color,
   tvl,
   account,
+  fee,
   percent,
   type Desk,
   type Market,
 } from "./lib";
 import { Delta, Modal, Token, Spark, Row, Stat } from "./ui";
-import { Horizon, Instrument, Ticket, Balance } from "./Trade";
+import {
+  Balance,
+  ExitFields,
+  exitMarks,
+  Horizon,
+  Instrument,
+  Ticket,
+} from "./Trade";
 import { Home } from "./Home";
 import { Paper } from "./Paper";
 import "./styles.css";
@@ -122,22 +133,36 @@ function Book({
   tab,
 }: Panel & { history: boolean; tab: (v: boolean) => void }) {
   const d = live.desk;
-  const [selected, choose] = useState("");
-  const trade = d.positions.find((p) => p.id === selected);
+  const [selected, choose] = useState(""),
+    [editing, edit] = useState(""),
+    [exits, type] = useState<[string, string]>(["", ""]);
+  const trade = d.positions.find((p) => p.id === selected),
+    edited = d.positions.find((p) => p.id === editing);
   const rows: Array<Desk["history"][number] | Desk["positions"][number]> =
     history ? d.history : d.positions;
   const find = (id: string) => d.markets.find((m) => m.id === id)!;
+  const back = (id: string, message: string) => (
+    <button
+      className="outlineBtn"
+      disabled={busy}
+      onClick={() => run(() => cancel(live.address, id), message)}
+    >
+      Cancel
+    </button>
+  );
+  const marks =
+    edited && exitMarks(edited.entry, edited.side === "long", exits);
   return (
     <section className="panel book" id="positions">
       <div className="tabs">
         <button aria-pressed={!history} onClick={() => tab(false)}>
-          Positions <span>{d.positions.length}</span>
+          Positions <span>{d.positions.length + d.orders.length}</span>
         </button>
         <button aria-pressed={history} onClick={() => tab(true)}>
           Trade history
         </button>
       </div>
-      {!rows.length ? (
+      {!rows.length && (history || !d.orders.length) ? (
         <div className="empty">
           {history
             ? "Closed trades will appear here."
@@ -161,6 +186,30 @@ function Book({
             </tr>
           </thead>
           <tbody>
+            {!history &&
+              d.orders.map((o) => (
+                <tr key={o.id}>
+                  <td>
+                    <Link to={"/trade/" + o.market}>
+                      <Token id={o.market} size={23} />
+                      <span>
+                        {find(o.market).name}
+                        <small>#{o.id}</small>
+                      </span>
+                    </Link>
+                  </td>
+                  <td>
+                    <span className={"tag " + o.side}>
+                      {o.side} {o.leverage}×
+                    </span>
+                  </td>
+                  <td data-label="Size">{usd(o.margin * o.leverage)}</td>
+                  <td colSpan={3} className="pending">
+                    Opens at the next TVL
+                  </td>
+                  <td>{back(o.id, "Order cancelled")}</td>
+                </tr>
+              ))}
             {rows.map((p) => {
               const m = find(p.market);
               return (
@@ -189,7 +238,7 @@ function Book({
                     </span>
                   </td>
                   <td data-label="Size">{usd(p.margin * p.leverage)}</td>
-                  <td data-label="Entry">{tvl(p.entry)}</td>
+                  <td data-label="Entry">{p.entry ? tvl(p.entry) : "—"}</td>
                   <td data-label={history ? "Exit" : "Mark"}>
                     {tvl("exit" in p ? p.exit : m.mark)}
                   </td>
@@ -206,15 +255,41 @@ function Book({
                         rel="noreferrer"
                       >
                         {p.reason}
+                        {!!p.code && <small>{refusal(p.code)}</small>}
                       </a>
+                    ) : "closing" in p && p.closing ? (
+                      <span className="actions">
+                        <small>Closes at the next TVL</small>
+                        {back(p.id, "The position stays open")}
+                      </span>
                     ) : (
-                      <button
-                        className="outlineBtn"
-                        disabled={busy}
-                        onClick={() => choose(p.id)}
-                      >
-                        Close
-                      </button>
+                      <span className="actions">
+                        <button
+                          className="outlineBtn"
+                          disabled={busy}
+                          onClick={() => {
+                            const move = (level: number) =>
+                              level
+                                ? String(
+                                    +(
+                                      Math.abs(level / p.entry - 1) * 100
+                                    ).toFixed(3),
+                                  )
+                                : "";
+                            if ("take" in p) type([move(p.take), move(p.stop)]);
+                            edit(p.id);
+                          }}
+                        >
+                          TP/SL
+                        </button>
+                        <button
+                          className="outlineBtn"
+                          disabled={busy}
+                          onClick={() => choose(p.id)}
+                        >
+                          Close
+                        </button>
+                      </span>
                     )}
                   </td>
                 </tr>
@@ -227,34 +302,73 @@ function Book({
         <Modal title="Close position" close={() => choose("")}>
           <p>
             Close your {trade.leverage}× {trade.side} on{" "}
-            {find(trade.market).name} TVL at the displayed mark?
+            {find(trade.market).name} TVL? It closes at the next TVL, usually
+            within two minutes.
           </p>
           <Row name="Entry → mark">
             {tvl(trade.entry)} → {tvl(find(trade.market).mark)}
           </Row>
           <Row name="Margin">{usd(trade.margin)}</Row>
-          <Row name="Realized P&L">
+          <Row name="P&L now">
             <span className={color(trade.pnl)}>{signed(trade.pnl)}</span>
           </Row>
-          <Row name="Returned to your balance">
-            {usd(trade.margin + trade.pnl)}
+          <Row name="Of that, funding">
+            {signed(-Math.round(trade.funding))}
+          </Row>
+          <Row name="Fee to close">
+            {usd(fee(trade.margin * trade.leverage))}
           </Row>
           <button
             className="primary"
             disabled={busy}
             onClick={() =>
               run(
-                () =>
-                  closePosition(live.address, trade, find(trade.market).mark),
-                (pnl) => `Position closed · ${signed(pnl)} realized`,
-                () => {
-                  choose("");
-                  tab(true);
-                },
+                () => closePosition(live.address, trade.id),
+                "Closing at the next TVL",
+                () => choose(""),
               )
             }
           >
             {busy ? "Confirm in your wallet…" : "Confirm close"}
+          </button>
+        </Modal>
+      )}
+      {edited && (
+        <Modal title="Take profit / stop loss" close={() => edit("")}>
+          <p>
+            Closes your {edited.leverage}× {edited.side} on{" "}
+            {find(edited.market).name} at the TVL that reaches either level.
+            Moves count from your entry.
+          </p>
+          <Row name="Entry TVL">{tvl(edited.entry)}</Row>
+          <Row name="Take profit now">
+            {edited.take ? tvl(edited.take) : "None"}
+          </Row>
+          <Row name="Stop loss now">
+            {edited.stop ? tvl(edited.stop) : "None"}
+          </Row>
+          <ExitFields
+            mark={edited.entry}
+            long={edited.side === "long"}
+            text={exits}
+            set={type}
+          />
+          <button
+            className="primary mt-4"
+            disabled={busy || !marks}
+            onClick={() =>
+              run(
+                () => setExits(live.address, edited.id, marks!),
+                marks!.take || marks!.stop ? "Exits saved" : "Exits removed",
+                () => edit(""),
+              )
+            }
+          >
+            {busy
+              ? "Confirm in your wallet…"
+              : exits.some((t) => t.trim())
+                ? "Save"
+                : "Remove both"}
           </button>
         </Modal>
       )}
@@ -272,7 +386,11 @@ function App() {
     queryFn: () => loadLive(address!),
     enabled: address !== undefined,
     retry: 1,
-    refetchInterval: 20000,
+    // Someone waiting for a fill sees it sooner.
+    refetchInterval: ({ state: { data } }) =>
+      data?.desk.orders.length || data?.desk.positions.some((p) => p.closing)
+        ? 8000
+        : 20000,
   });
   const live = chain.data,
     d = live?.desk;
@@ -539,7 +657,21 @@ function App() {
                 A position is liquidated once it has lost 90% of its margin; you
                 keep what is left, less up to 1% for the liquidator. A win stops
                 at the position size, which the pool sets aside when you open.
-                No trading fees or funding.
+              </p>
+              <h3>Orders</h3>
+              <p>
+                Orders open and close at the next TVL read after you place them,
+                usually within two minutes, so nobody trades at a number that is
+                already out of date. If TVL moves more than 1% against an order
+                first, it does not open and your money comes back. A take profit
+                or stop loss closes the position at the TVL that reaches it.
+              </p>
+              <h3>Costs</h3>
+              <p>
+                0.05% of the position size to open and again to close. Funding
+                runs while a position is open: the side with more money on it
+                pays, up to 0.02% of size an hour, and the other side earns the
+                same rate.
               </p>
               <h3>Data & chart</h3>
               <p>

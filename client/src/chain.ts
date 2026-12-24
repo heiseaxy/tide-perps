@@ -2,8 +2,15 @@ import { Networks, contract, rpc } from "@stellar/stellar-sdk";
 import deployment from "../../deployment.json";
 import specs from "../../contracts/spec.json";
 import {
+  UNIT,
+  MAX_AGE,
+  hourly,
+  indexAt,
+  maxGap,
+  profit,
   type Candle,
   type ChainMarket,
+  type ChainOrder,
   type ChainPosition,
   type Desk,
   type Fill,
@@ -17,8 +24,6 @@ const rpcUrl = "https://soroban-testnet.stellar.org";
 const server = new rpc.Server(rpcUrl, { timeout: 20000 });
 export const explorer = "https://stellar.expert/explorer/testnet/";
 export const contractUrl = explorer + "contract/" + deployment.tide;
-const UNIT = 100000n; // token units (7 decimals) per cent
-const MAX_AGE = 30 * 60_000; // the contract refuses trades on older marks
 const DAY = 86400000;
 
 type Tx = contract.AssembledTransaction<any>;
@@ -41,15 +46,19 @@ const messages: Record<string, Record<number, string>> = {
   tide: {
     1: "That amount is not allowed.",
     2: "Not enough balance. Deposit more first.",
-    5: "You can hold 10 positions at once. Close one first.",
+    5: "You can hold 10 positions and orders at once. Close one first.",
     6: "That position is already closed.",
     7: "The TVL feed is out of date, so trading is paused until the next update. You can still withdraw.",
-    8: "TVL moved more than 1% from the price you saw. Check the new price and try again.",
+    8: "TVL moved more than 1% before the order filled.",
     9: "The pool cannot cover a position this large right now. Try a smaller one.",
     15: "New positions in this market are halted. You can still close yours.",
     16: "That is not a DefiLlama protocol name.",
     17: "That protocol is already listed.",
     18: "The market list is full.",
+    19: "This market is at its open interest limit. Try a smaller size or the other side.",
+    21: "This position is already closing.",
+    22: "The take profit and stop loss are on the wrong sides of each other.",
+    23: "The TVL that fills this has already arrived.",
     11: "New deposits and trades are paused. You can still close and withdraw.",
   },
   token: {
@@ -57,6 +66,8 @@ const messages: Record<string, Record<number, string>> = {
     5: "You already collected test dollars today. Try again tomorrow.",
   },
 };
+/** Why an order did not open. */
+export const refusal = (code: number) => messages.tide[code] ?? "";
 /** An error whose message is already written for people. */
 class Plain extends Error {}
 export function readable(e: unknown, name = "tide") {
@@ -106,15 +117,6 @@ async function send(
   }
 }
 
-/** Same rule as the contract: down to a cent, between −margin and +size. */
-function profit(p: ChainPosition, mark: bigint) {
-  const size = (p.margin / UNIT) * BigInt(p.leverage);
-  const top = size * (mark - p.entry) * (p.long ? 1n : -1n);
-  let pnl = top / p.entry;
-  if (top < 0n && top % p.entry !== 0n) pnl--;
-  const margin = p.margin / UNIT;
-  return Number(pnl < -margin ? -margin : pnl > size ? size : pnl);
-}
 export type Live = {
   desk: Desk;
   address: string;
@@ -185,7 +187,9 @@ export async function loadLive(address: string): Promise<Live> {
     throw new Plain("The TVL feed has not started yet. Try again in a minute.");
   const start = Math.floor(Date.now() / DAY) * DAY,
     posted = (chart?.marks ?? []).filter((m) => m.time >= start);
-  const markets: Market[] = listed.map(({ slug: id, halted, ...m }, index) => {
+  const pool: bigint = state.pool;
+  const markets: Market[] = listed.map((m, index) => {
+    const { slug: id, halted, moving } = m;
     const mark = Number(m.mark),
       at = Number(m.at) * 1000,
       today = posted.map((p) => p.marks[index]).filter(Boolean),
@@ -211,23 +215,35 @@ export async function loadLive(address: string): Promise<Live> {
       name: known?.name ?? id[0].toUpperCase() + id.slice(1).replace(/-/g, " "),
       mark,
       at,
-      stale: Date.now() - at > MAX_AGE,
+      stale: Date.now() - at > MAX_AGE * 1000,
       halted,
+      moving,
+      long: Number(m.long / UNIT),
+      short: Number(m.short / UNIT),
+      gap: Number(maxGap(pool, m) / UNIT),
+      funding: hourly(pool, m),
       bars,
     };
   });
-  const positions = ((account?.positions ?? []) as ChainPosition[]).map(
-    (p) => ({
-      id: String(p.id),
-      market: listed[p.market].slug,
-      side: p.long ? ("long" as const) : ("short" as const),
-      margin: Number(p.margin / UNIT),
-      leverage: p.leverage,
+  const common = (p: ChainOrder | ChainPosition) => ({
+    id: String(p.id),
+    market: listed[p.market].slug,
+    side: p.long ? ("long" as const) : ("short" as const),
+    margin: Number(p.margin / UNIT),
+    leverage: p.leverage,
+  });
+  const positions = ((account?.positions ?? []) as ChainPosition[]).map((p) => {
+    const m = listed[p.market];
+    return {
+      ...common(p),
       entry: Number(p.entry),
       opened: Number(p.opened) * 1000,
-      pnl: profit(p, listed[p.market].mark),
-    }),
-  );
+      take: Number(p.take),
+      stop: Number(p.stop),
+      closing: p.closing,
+      ...profit(p, m.mark, indexAt(pool, m, Date.now() / 1000)),
+    };
+  });
   return {
     address,
     wallet: Number(BigInt(wallet) / UNIT),
@@ -245,6 +261,7 @@ export async function loadLive(address: string): Promise<Live> {
     desk: {
       available: Number((account?.balance ?? 0n) / UNIT),
       markets: markets.filter((m) => m.mark),
+      orders: ((account?.orders ?? []) as ChainOrder[]).map(common),
       positions,
       history: (past?.fills ?? []).map((f) => ({
         ...f,
@@ -305,15 +322,15 @@ export const admin = {
   defund: (a: string, cents: number) =>
     send("tide", a, "defund", { amount: money(cents) }),
 };
-/** The worst mark a trader accepts: 1% from the one shown. */
-const limit = (mark: number, up: boolean) =>
-  BigInt(up ? Math.ceil(mark * 1.01) : Math.floor(mark * 0.99));
+export type Exits = { take: number; stop: number };
+/** Opens at the next TVL, if it is within 1% of the one shown. */
 export const open = (
   user: string,
   m: Market,
   side: Side,
   margin: number,
   leverage: number,
+  { take, stop }: Exits,
 ) =>
   send("tide", user, "open", {
     user,
@@ -321,14 +338,21 @@ export const open = (
     long: side === "long",
     margin: money(margin),
     leverage,
-    limit: limit(m.mark, side === "long"),
+    limit: BigInt(
+      side === "long" ? Math.ceil(m.mark * 1.01) : Math.floor(m.mark * 0.99),
+    ),
+    take: BigInt(take),
+    stop: BigInt(stop),
   });
-/** Returns the realized P&L in cents. */
-export const close = async (user: string, p: Position, mark: number) =>
-  Number(
-    (await send("tide", user, "close", {
-      user,
-      id: Number(p.id),
-      limit: limit(mark, p.side === "short"),
-    })) / UNIT,
-  );
+export const close = (user: string, id: string) =>
+  send("tide", user, "close", { user, id: Number(id) });
+/** Takes back an order, or a request to close. */
+export const cancel = (user: string, id: string) =>
+  send("tide", user, "cancel", { user, id: Number(id) });
+export const setExits = (user: string, id: string, { take, stop }: Exits) =>
+  send("tide", user, "set_exits", {
+    user,
+    id: Number(id),
+    take: BigInt(take),
+    stop: BigInt(stop),
+  });
