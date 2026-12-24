@@ -6,15 +6,19 @@ db.exec(
   "CREATE TABLE IF NOT EXISTS protocol(id TEXT PRIMARY KEY, at INTEGER, name TEXT, bars TEXT)",
 );
 const HOURS_6 = 6 * 3600 * 1000;
+const SLUG = /^[a-z0-9.-]{1,48}$/;
 async function refresh(id: string) {
+  if (!SLUG.test(id)) throw Error(`Invalid slug: ${id}`);
   const response = await fetch(`https://api.llama.fi/protocol/${id}`, {
     signal: AbortSignal.timeout(45000),
+    redirect: "error",
   });
   if (!response.ok) throw Error(`HTTP ${response.status}`);
   const { name, tvl } = (await response.json()) as {
     name: string;
     tvl: { date: number; totalLiquidityUSD: number }[];
   };
+  if (!Array.isArray(tvl)) throw Error("Bad history");
   const all = tvl.slice(-366).map((d) => ({
     time: d.date * 1000,
     v: Math.round(d.totalLiquidityUSD / 100),

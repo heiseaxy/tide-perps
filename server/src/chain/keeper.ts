@@ -14,7 +14,9 @@ const why = (e: unknown) =>
 const warn = (what: string, e: unknown) =>
   console.warn(new Date().toISOString(), what + ":", why(e));
 
+const SLUG = /^[a-z0-9.-]{1,48}$/;
 async function read(id: string) {
+  if (!SLUG.test(id)) throw Error(`Invalid slug: ${id}`);
   let problem = "";
   for (let attempt = 0; attempt < 4; attempt++) {
     if (attempt) await new Promise((done) => setTimeout(done, 1500 * attempt));
@@ -58,7 +60,7 @@ export function plan(
   before: number[] | null,
   time: number,
 ) {
-  if (time - Math.max(...now.map((m) => m.at)) < GAP) return null;
+  if (!now.length || time - Math.max(...now.map((m) => m.at)) < GAP) return null;
   const post = now.map(({ mark }, i) => {
     const v = next[i],
       seen = before?.[i],

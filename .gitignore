@@ -10,3 +10,5 @@ coverage/
 target/
 test_snapshots/
 content/**/*.mp4
+.DS_Store
+tide_x_content_plan.xlsx
