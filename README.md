@@ -32,7 +32,7 @@ npm start
 | `FEEDER_SECRET` | Stellar secret key for the TVL keeper & liquidator |
 | `DB_PATH` | Optional SQLite path for event history & chart cache |
 
-Health check endpoint: `GET /api/health`
+Health check endpoint: `GET /api/health`. For uptime alerts, monitor `GET /api/health/keeper`: it returns 503 when no TVL has reached the contract for 20 minutes.
 
 > Only run one instance per `FEEDER_SECRET`. Trading pauses automatically on any market whose TVL is older than 30 minutes; withdrawals always remain open.
 

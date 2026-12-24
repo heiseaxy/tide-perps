@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 process.env.DB_PATH = ":memory:";
-const { plan, liquidatable } = await import("../server/src/chain/keeper.ts");
+const { plan, liquidatable, feedOk } =
+  await import("../server/src/chain/keeper.ts");
 const time = 1e9;
 const at = (age, ...marks) => marks.map((mark) => ({ mark, at: time - age }));
 const A = 1000000,
@@ -36,4 +37,11 @@ test("liquidation rule matches the contract at the 90% edge", () => {
   assert.equal(liquidatable(p, 82000n), true);
   assert.equal(liquidatable({ ...p, long: false }, 118000n), true);
   assert.equal(liquidatable({ ...p, long: false }, 82000n), false);
+});
+test("the feed is healthy until 20 minutes pass without a post", () => {
+  const now = 1e12,
+    ago = (minutes) => now - minutes * 60_000;
+  assert.equal(feedOk(ago(19), now), true);
+  assert.equal(feedOk(ago(20), now), false);
+  assert.equal(feedOk(null, now), false);
 });

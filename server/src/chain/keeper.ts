@@ -60,7 +60,8 @@ export function plan(
   before: number[] | null,
   time: number,
 ) {
-  if (!now.length || time - Math.max(...now.map((m) => m.at)) < GAP) return null;
+  if (!now.length || time - Math.max(...now.map((m) => m.at)) < GAP)
+    return null;
   const post = now.map(({ mark }, i) => {
     const v = next[i],
       seen = before?.[i],
@@ -83,19 +84,32 @@ export function liquidatable(p: ChainPosition, mark: bigint) {
   const move = (mark - p.entry) * (p.long ? 1n : -1n);
   return -move * BigInt(p.leverage) * 100n >= p.entry * 90n;
 }
+const STALE = 20 * 60_000; // the contract stops trades at 30 minutes; this leaves time to act
+let posted: number | null = null; // newest TVL post on the contract; null without a key
+/** Whether TVL is still reaching the contract. */
+export const feedOk = (last: number | null, now: number) =>
+  last !== null && now - last < STALE;
+export const feed = () => ({
+  ok: feedOk(posted, Date.now()),
+  lastPost: posted && new Date(posted).toISOString(),
+});
 export function startKeeper() {
   void refreshHistory();
   setInterval(refreshHistory, 2 * 60_000).unref();
   const secret = process.env.FEEDER_SECRET;
   if (!secret) return console.log("No FEEDER_SECRET: no feed, no liquidations");
+  posted = Date.now(); // until the first read, count from the start
   const key = Keypair.fromSecret(secret),
     chain = tide(key);
   let next: number[] | null = null,
     before: number[] | null = null,
     polled = 0;
+  const note = (markets: ChainMarket[]) =>
+    (posted = Math.max(0, ...markets.map((m) => Number(m.at))) * 1000);
   async function tick() {
     // One failed step must not stop the ones after it.
     let { markets } = (await chain.state()).result;
+    note(markets);
     const added = next?.length !== markets.length;
     let fresh = true;
     if (added || Date.now() - polled >= POLL) {
@@ -124,6 +138,7 @@ export function startKeeper() {
         post.map((n) => (n / 1e7).toFixed(3) + "B").join(" "),
       );
       ({ markets } = (await chain.state()).result);
+      note(markets);
     }
     await sync().catch((e) => warn("Event sync", e));
     for (const user of holders())

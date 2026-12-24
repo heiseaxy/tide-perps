@@ -25,7 +25,7 @@
   - Added slug allowlist (`/^[a-z0-9.-]{1,48}$/`) in `keeper.ts` and `history.ts` before fetching DefiLlama URLs, plus `redirect: "error"` and `Array.isArray(tvl)` validation in `history.ts`.
   - Guarded `plan()` in `keeper.ts` against an empty market list (`Math.max()` returning `-Infinity`).
 - **Known limitation on free hosting:**
-  - The rate limit counts per visitor behind a proxy on the same machine (Caddy): `trust proxy` is `loopback`. On a platform whose proxy is elsewhere (Fly/Render/Railway), set `trust proxy` in `index.ts` to match it, or all visitors share one bucket.
+  - The rate limit counts per visitor behind a proxy on the same machine (Caddy): `trust proxy` is `loopback`. On Render it uses Cloudflare's `CF-Connecting-IP`. On another platform (Fly/Railway), set `trust proxy` in `index.ts` to match it, or all visitors share one bucket.
   - Keep `FEEDER_SECRET` in host env vars only, never in git or client code.
 
 ## Automated scans
