@@ -2,7 +2,7 @@
 
 Trade the change in any DeFi protocol's **total value locked (TVL)** — long or short, 1–5× leverage, no expiry. Built on **Stellar Soroban (Testnet)**.
 
-**Try it: [tide-perps.onrender.com](https://tide-perps.onrender.com)**
+**Try it: [tide-perps.onrender.com](https://tide-perps.onrender.com)** · X: [@tide_perps](https://x.com/tide_perps)
 
 ## Features
 - **Open market list:** add any protocol by its DefiLlama slug (up to 50 markets) from Admin controls.

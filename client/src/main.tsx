@@ -118,6 +118,9 @@ const Foot = ({
       <i />
       {notice || "Stellar Testnet"}
     </span>
+    <a href="https://x.com/tide_perps" target="_blank" rel="noreferrer">
+      X @tide_perps
+    </a>
     {paper && (
       <Link to="/paper">
         Technical paper <ArrowRight size={14} />
