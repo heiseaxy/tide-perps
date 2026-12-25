@@ -13,7 +13,8 @@ test("posts changes, waits out the contract's gap, keeps a heartbeat", () => {
   assert.equal(plan(at(50, A, B), [1010000, B], null, time), null);
   assert.deepEqual(plan(at(300, A, B), [1010000, B], null, time), [1010000, B]);
   assert.equal(plan(at(300, A, B), [A, B], null, time), null);
-  assert.deepEqual(plan(at(800, A, B), [A, B], null, time), [A, B]);
+  // Reads come 300-320 s apart: the second one after a post must post, or 12 minutes is missed.
+  assert.deepEqual(plan(at(600, A, B), [A, B], null, time), [A, B]);
 });
 test("an unchanged TVL is posted at once when someone waits for it", () => {
   assert.equal(plan(at(50, A, B), [A, B], null, time, [true]), null);

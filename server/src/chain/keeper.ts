@@ -14,7 +14,7 @@ import { refreshHistory } from "./history.js";
 // liquidate positions that lost 90%.
 const SOURCE = process.env.TVL_SOURCE || "https://api.llama.fi/tvl/"; // overridden only by tests
 const POLL = Number(process.env.TVL_POLL_MS || 5 * 60_000), // how often DefiLlama is read
-  HEARTBEAT = 12 * 60, // post at least this often (seconds), changed or not
+  HEARTBEAT = 10 * 60, // post on the first read after this (seconds), so within 12 minutes
   GAP = 65, // the contract refuses readings closer than 60 s
   STEP = 0.0499; // and moves above 5% per update
 const why = (e: unknown) =>
