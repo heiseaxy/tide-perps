@@ -66,3 +66,6 @@ npm run test:testnet   # Full Testnet wallet flow (requires npm run dev)
 - See [SECURITY.md](SECURITY.md) for audit notes and pre-Mainnet checklist.
 - See [contracts/README.md](contracts/README.md) for deployment and storage rent extension.
 - **Testnet only — not externally audited.**
+
+## Licence
+[MIT](LICENSE)
